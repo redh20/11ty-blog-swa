@@ -1,0 +1,173 @@
+---
+layout: layouts/base.njk
+title: Live Stocks
+eleventyNavigation:
+  key: Live Stocks
+  order: 4
+---
+<style>
+  .live { max-width: 52rem; }
+  .live h2 { margin: 0 0 .25rem; }
+  .live .sub { margin: 0 0 1rem; color: #666; max-width: none; }
+  .tickers { display: flex; flex-wrap: wrap; gap: .4rem; margin: 0 0 1rem; }
+  .tickers button, .tickers form button {
+    font: inherit; padding: .3rem .7rem; border: 1px solid var(--gray);
+    background: var(--white); color: var(--darkgray); border-radius: 4px; cursor: pointer;
+  }
+  .tickers button[aria-pressed="true"] { background: var(--blue); border-color: var(--blue); color: var(--white); }
+  .tickers button:focus-visible, .tickers input:focus-visible { outline: 2px solid var(--red); outline-offset: 2px; }
+  .tickers form { display: flex; gap: .4rem; }
+  .tickers input { font: inherit; width: 6rem; padding: .3rem .5rem; border: 1px solid var(--gray); border-radius: 4px; text-transform: uppercase; }
+  .quote { display: flex; flex-wrap: wrap; align-items: baseline; gap: .25rem 1.25rem; margin-bottom: .5rem; }
+  .quote .price { font-size: 2.4rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .quote .chg { font-size: 1.1rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .up { color: #0a7a3d; } .down { color: #b3261e; }
+  .stats { display: flex; flex-wrap: wrap; gap: .25rem 1.5rem; color: #555; font-size: .9rem; margin-bottom: 1rem; font-variant-numeric: tabular-nums; }
+  .chartbox { position: relative; height: 22rem; }
+  .status { margin-top: .75rem; font-size: .85rem; color: #666; display: flex; align-items: center; gap: .5rem; }
+  .dot { width: .6rem; height: .6rem; border-radius: 50%; background: var(--gray); display: inline-block; }
+  .dot.live { background: #0a7a3d; }
+  .error { color: #b3261e; }
+  @media (prefers-reduced-motion: no-preference) { .dot.live { animation: pulse 2s infinite; } }
+  @keyframes pulse { 50% { opacity: .35; } }
+</style>
+
+<section class="live">
+  <h2 id="name">Live Stocks</h2>
+  <p class="sub" id="exchange">Quotes from Yahoo Finance, refreshed every 5 seconds while the market is open.</p>
+
+  <div class="tickers" id="tickers" role="group" aria-label="Ticker"></div>
+
+  <div class="quote">
+    <span class="price" id="price">–</span>
+    <span class="chg" id="chg"></span>
+  </div>
+  <div class="stats" id="stats"></div>
+
+  <div class="chartbox"><canvas id="chart" role="img" aria-label="Intraday price chart"></canvas></div>
+
+  <div class="status"><span class="dot" id="dot"></span><span id="status">Loading…</span></div>
+</section>
+
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<script>
+(function () {
+  var WATCHLIST = ["NVDA", "AMZN", "GOOGL", "META", "MSFT", "AAPL", "TSLA", "MU", "AMD", "DELL"];
+  var REFRESH_MS = 5000;
+  var symbol = (location.hash.slice(1) || "NVDA").toUpperCase();
+  var chart, timer;
+
+  var $ = function (id) { return document.getElementById(id); };
+  var fmt = function (n, d) { return n == null ? "–" : n.toLocaleString("en-US", { minimumFractionDigits: d == null ? 2 : d, maximumFractionDigits: d == null ? 2 : d }); };
+
+  function renderTickers() {
+    var box = $("tickers");
+    box.textContent = "";
+    var list = WATCHLIST.indexOf(symbol) === -1 ? WATCHLIST.concat(symbol) : WATCHLIST;
+    list.forEach(function (s) {
+      var b = document.createElement("button");
+      b.type = "button";
+      b.textContent = s;
+      b.setAttribute("aria-pressed", String(s === symbol));
+      b.addEventListener("click", function () { select(s); });
+      box.appendChild(b);
+    });
+    var form = document.createElement("form");
+    var input = document.createElement("input");
+    input.id = "custom"; input.placeholder = "Symbol"; input.maxLength = 12;
+    input.setAttribute("aria-label", "Other symbol");
+    var go = document.createElement("button");
+    go.type = "submit"; go.textContent = "Add";
+    form.appendChild(input); form.appendChild(go);
+    form.addEventListener("submit", function (e) {
+      e.preventDefault();
+      var v = input.value.trim().toUpperCase();
+      if (v) select(v);
+    });
+    box.appendChild(form);
+  }
+
+  function select(s) {
+    symbol = s;
+    location.hash = s;
+    renderTickers();
+    load();
+  }
+
+  function setStatus(text, live, isError) {
+    $("status").textContent = text;
+    $("status").className = isError ? "error" : "";
+    $("dot").className = "dot" + (live ? " live" : "");
+  }
+
+  function draw(d) {
+    var labels = d.candles.map(function (c) {
+      return new Date(c.t * 1000).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: "America/New_York" });
+    });
+    var data = d.candles.map(function (c) { return c.c; });
+    var up = d.change == null || d.change >= 0;
+    var color = up ? "#0a7a3d" : "#b3261e";
+
+    if (!chart) {
+      chart = new Chart($("chart"), {
+        type: "line",
+        data: { labels: labels, datasets: [{ data: data, borderColor: color, backgroundColor: color + "18", fill: true, borderWidth: 1.8, pointRadius: 0, tension: 0.15 }] },
+        options: {
+          responsive: true, maintainAspectRatio: false, animation: false,
+          interaction: { mode: "index", intersect: false },
+          plugins: { legend: { display: false }, tooltip: { callbacks: { label: function (c) { return "$" + fmt(c.parsed.y); } } } },
+          scales: {
+            x: { ticks: { maxTicksLimit: 8, autoSkip: true }, grid: { display: false } },
+            y: { ticks: { callback: function (v) { return "$" + fmt(v); } } }
+          }
+        }
+      });
+    } else {
+      var ds = chart.data.datasets[0];
+      chart.data.labels = labels;
+      ds.data = data; ds.borderColor = color; ds.backgroundColor = color + "18";
+      chart.update("none");
+    }
+  }
+
+  function render(d) {
+    $("name").textContent = d.name + " (" + d.symbol + ")";
+    $("exchange").textContent = d.exchange + " · " + d.currency + " · Times in New York";
+    $("price").textContent = "$" + fmt(d.price);
+    var sign = d.change > 0 ? "+" : "";
+    $("chg").textContent = sign + fmt(d.change) + " (" + sign + fmt(d.changePercent) + "%)";
+    $("chg").className = "chg " + (d.change >= 0 ? "up" : "down");
+    $("stats").textContent = "";
+    [["Prev close", "$" + fmt(d.previousClose)], ["Day high", "$" + fmt(d.dayHigh)], ["Day low", "$" + fmt(d.dayLow)], ["Volume", fmt(d.volume, 0)]].forEach(function (p) {
+      var s = document.createElement("span"); s.textContent = p[0] + " " + p[1]; $("stats").appendChild(s);
+    });
+    draw(d);
+
+    var ageSec = Math.floor(Date.now() / 1000) - d.marketTime;
+    var open = ageSec < 180;
+    var when = new Date(d.marketTime * 1000).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit", second: "2-digit", timeZone: "America/New_York" });
+    setStatus(open ? "Live · last trade " + when + " ET" : "Market closed · last price " + when + " ET", open, false);
+  }
+
+  function load() {
+    fetch("/api/quote?symbol=" + encodeURIComponent(symbol))
+      .then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j.error || "Request failed"); return j; }); })
+      .then(render)
+      .catch(function (e) { setStatus(e.message + " Retrying…", false, true); });
+  }
+
+  function start() {
+    clearInterval(timer);
+    timer = setInterval(function () { if (!document.hidden) load(); }, REFRESH_MS);
+  }
+
+  window.addEventListener("hashchange", function () {
+    var s = location.hash.slice(1).toUpperCase();
+    if (s && s !== symbol) { symbol = s; renderTickers(); load(); }
+  });
+
+  renderTickers();
+  load();
+  start();
+})();
+</script>
