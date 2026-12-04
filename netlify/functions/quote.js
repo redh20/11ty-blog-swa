@@ -1,4 +1,4 @@
-// GET /api/quote?symbol=NVDA&interval=15m   (interval: 1m, 5m, 15m, 60m)
+// GET /api/quote?symbol=NVDA&interval=15m&ext=0   (interval: 1m, 5m, 15m, 60m, 1d; ext=1 adds pre/post-market)
 // Netlify Function. Proxies Yahoo Finance's unofficial chart endpoint (no key needed) and
 // returns the latest price plus intraday closes. Yahoo blocks browsers via CORS, so the call
 // has to happen server-side, here. Uses Node's https module so it runs on any Node version.
@@ -8,19 +8,20 @@ const https = require("https");
 const SYMBOL_RE = /^[A-Z0-9.\-^=]{1,12}$/;
 
 // Longer ranges for the coarser intervals so RSI and Bollinger bands have bars to warm up on.
-const RANGES = { "1m": "1d", "5m": "5d", "15m": "5d", "60m": "1mo" };
+const RANGES = { "1m": "1d", "5m": "5d", "15m": "5d", "60m": "2y", "1d": "5y" };
 
 exports.handler = async function (event) {
   const params = event.queryStringParameters || {};
   const symbol = String(params.symbol || "NVDA").toUpperCase();
   const interval = String(params.interval || "15m");
+  const ext = params.ext === "1";
 
   if (!SYMBOL_RE.test(symbol)) return json(400, { error: "Invalid symbol." });
   if (!RANGES[interval]) return json(400, { error: "Invalid interval." });
 
   const path =
     "/v8/finance/chart/" + encodeURIComponent(symbol) +
-    "?interval=" + interval + "&range=" + RANGES[interval] + "&includePrePost=true";
+    "?interval=" + interval + "&range=" + RANGES[interval] + "&includePrePost=" + ext;
 
   try {
     const upstream = await get("query1.finance.yahoo.com", path);
@@ -35,7 +36,8 @@ exports.handler = async function (event) {
       return json(404, { error: msg || "Symbol not found." });
     }
 
-    return json(200, shape(result), { "Cache-Control": "public, max-age=3" });
+    const longRange = interval === "60m" || interval === "1d";
+    return json(200, shape(result), { "Cache-Control": "public, max-age=" + (longRange ? 30 : 3) });
   } catch (err) {
     console.error(err);
     return json(502, { error: "Could not reach Yahoo Finance." });
@@ -60,12 +62,16 @@ function get(host, path) {
 
 function shape(result) {
   const meta = result.meta || {};
-  const closes = (result.indicators && result.indicators.quote && result.indicators.quote[0].close) || [];
+  const quote = (result.indicators && result.indicators.quote && result.indicators.quote[0]) || {};
+  const closes = quote.close || [];
+  const opens = quote.open || [];
+  const volumes = quote.volume || [];
   const times = result.timestamp || [];
 
+  // t = time, o = open, c = close, v = volume for each bar
   const candles = [];
   for (let i = 0; i < times.length; i++) {
-    if (closes[i] != null) candles.push({ t: times[i], c: round(closes[i]) });
+    if (closes[i] != null) candles.push({ t: times[i], o: round(opens[i] != null ? opens[i] : closes[i]), c: round(closes[i]), v: volumes[i] || 0 });
   }
 
   const price = meta.regularMarketPrice;
