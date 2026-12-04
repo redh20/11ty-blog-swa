@@ -29,6 +29,8 @@ eleventyNavigation:
   .panel-title { font-size: .8rem; color: #666; margin: .75rem 0 .15rem; }
   .chartbox { position: relative; height: 20rem; }
   .rsibox { position: relative; height: 9rem; }
+  .volbox { position: relative; height: 8rem; }
+  .note { font-size: .8rem; color: #777; margin: .15rem 0 0; max-width: none; }
   .status { margin-top: .75rem; font-size: .85rem; color: #666; display: flex; align-items: center; gap: .5rem; }
   .dot { width: .6rem; height: .6rem; border-radius: 50%; background: var(--gray); display: inline-block; }
   .dot.live { background: #0a7a3d; }
@@ -57,6 +59,10 @@ eleventyNavigation:
   <div class="panel-title">RSI (14)</div>
   <div class="rsibox"><canvas id="rsi" role="img" aria-label="RSI chart"></canvas></div>
 
+  <div class="panel-title">Volume (green = bar closed up, red = closed down)</div>
+  <div class="volbox"><canvas id="vol" role="img" aria-label="Volume chart"></canvas></div>
+  <p class="note">Yahoo's intraday volume can be spiky or lumpy, so very tall bars are cut off at the top of the chart.</p>
+
   <div class="status"><span class="dot" id="dot"></span><span id="status">Loading…</span></div>
 </section>
 
@@ -69,7 +75,7 @@ eleventyNavigation:
   var BB_N = 20, BB_K = 2, RSI_N = 14;
   var symbol = (location.hash.slice(1) || "NVDA").toUpperCase();
   var interval = "15m";
-  var priceChart, rsiChart, timer;
+  var priceChart, rsiChart, volChart, timer;
 
   var $ = function (id) { return document.getElementById(id); };
   var fmt = function (n, d) { return n == null ? "–" : n.toLocaleString("en-US", { minimumFractionDigits: d == null ? 2 : d, maximumFractionDigits: d == null ? 2 : d }); };
@@ -108,6 +114,22 @@ eleventyNavigation:
       out[i] = al === 0 ? 100 : 100 - 100 / (1 + ag / al);
     }
     return out;
+  }
+
+  function fmtVol(v) {
+    if (v >= 1e9) return (v / 1e9).toFixed(1) + "B";
+    if (v >= 1e6) return (v / 1e6).toFixed(0) + "M";
+    if (v >= 1e3) return (v / 1e3).toFixed(0) + "K";
+    return String(v);
+  }
+
+  // Bar colours by direction; the axis top is capped so one bad bar can't flatten the rest.
+  function volumeBars(candles) {
+    var data = candles.map(function (c) { return c.v; });
+    var colors = candles.map(function (c) { return c.c >= c.o ? "rgba(10,122,61,0.7)" : "rgba(179,38,30,0.7)"; });
+    var sorted = data.filter(function (v) { return v > 0; }).sort(function (a, b) { return a - b; });
+    var p95 = sorted.length ? sorted[Math.floor(sorted.length * 0.95)] : 0;
+    return { data: data, colors: colors, max: p95 ? p95 * 3 : undefined };
   }
 
   /* ---- controls ---- */
@@ -181,6 +203,7 @@ eleventyNavigation:
     var multiDay = interval !== "1m";
     var labels = d.candles.map(function (c) { return labelFor(c.t, multiDay); });
     var bb = bollinger(closes), r = rsi(closes);
+    var vol = volumeBars(d.candles);
     var up = d.change == null || d.change >= 0;
     var color = up ? "#0a7a3d" : "#b3261e";
     var BAND = "#3b6ea5";
@@ -227,7 +250,25 @@ eleventyNavigation:
           }
         }
       });
+      volChart = new Chart($("vol"), {
+        type: "bar",
+        data: { labels: labels, datasets: [{ label: "Volume", data: vol.data, backgroundColor: vol.colors, borderWidth: 0, barPercentage: 1, categoryPercentage: 1 }] },
+        options: {
+          responsive: true, maintainAspectRatio: false, animation: false,
+          interaction: { mode: "index", intersect: false },
+          plugins: { legend: { display: false }, tooltip: { callbacks: { label: function (c) { return "Volume: " + fmt(vol.data[c.dataIndex], 0); } } } },
+          scales: {
+            x: { ticks: { maxTicksLimit: 8, autoSkip: true }, grid: { display: false } },
+            y: { beginAtZero: true, max: vol.max, ticks: { callback: function (v) { return fmtVol(v); } } }
+          }
+        }
+      });
     } else {
+      volChart.data.labels = labels;
+      volChart.data.datasets[0].data = vol.data;
+      volChart.data.datasets[0].backgroundColor = vol.colors;
+      volChart.options.scales.y.max = vol.max;
+      volChart.update("none");
       var set = function (ch, arr) { ch.data.labels = labels; arr.forEach(function (a, i) { ch.data.datasets[i].data = a; }); ch.update("none"); };
       priceChart.data.datasets[0].borderColor = color;
       set(priceChart, [closes, bb.up, bb.lo, bb.mid]);

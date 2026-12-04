@@ -60,12 +60,16 @@ function get(host, path) {
 
 function shape(result) {
   const meta = result.meta || {};
-  const closes = (result.indicators && result.indicators.quote && result.indicators.quote[0].close) || [];
+  const quote = (result.indicators && result.indicators.quote && result.indicators.quote[0]) || {};
+  const closes = quote.close || [];
+  const opens = quote.open || [];
+  const volumes = quote.volume || [];
   const times = result.timestamp || [];
 
+  // t = time, o = open, c = close, v = volume for each bar
   const candles = [];
   for (let i = 0; i < times.length; i++) {
-    if (closes[i] != null) candles.push({ t: times[i], c: round(closes[i]) });
+    if (closes[i] != null) candles.push({ t: times[i], o: round(opens[i] != null ? opens[i] : closes[i]), c: round(closes[i]), v: volumes[i] || 0 });
   }
 
   const price = meta.regularMarketPrice;
