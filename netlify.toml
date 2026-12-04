@@ -1,3 +1,14 @@
 [build]
   publish = "_site"
   command = "DEBUG=* eleventy"
+  functions = "netlify/functions"
+
+[build.environment]
+  # The site builds on Node 10 (.nvmrc); run functions on a current runtime.
+  AWS_LAMBDA_JS_RUNTIME = "nodejs20.x"
+
+# The live page calls /api/quote; route it to the function.
+[[redirects]]
+  from = "/api/quote"
+  to = "/.netlify/functions/quote"
+  status = 200

@@ -1,62 +1,62 @@
 // GET /api/quote?symbol=NVDA&interval=15m   (interval: 1m, 5m, 15m, 60m)
-// Proxies Yahoo Finance's unofficial chart endpoint (no key needed) and returns
-// the latest price plus today's 1-minute candles. Yahoo blocks browsers via CORS,
-// so the call has to happen server-side, here.
+// Netlify Function. Proxies Yahoo Finance's unofficial chart endpoint (no key needed) and
+// returns the latest price plus intraday closes. Yahoo blocks browsers via CORS, so the call
+// has to happen server-side, here. Uses Node's https module so it runs on any Node version.
+
+const https = require("https");
 
 const SYMBOL_RE = /^[A-Z0-9.\-^=]{1,12}$/;
 
 // Longer ranges for the coarser intervals so RSI and Bollinger bands have bars to warm up on.
 const RANGES = { "1m": "1d", "5m": "5d", "15m": "5d", "60m": "1mo" };
 
-module.exports = async function (context, req) {
-  const symbol = String((req.query && req.query.symbol) || "NVDA").toUpperCase();
+exports.handler = async function (event) {
+  const params = event.queryStringParameters || {};
+  const symbol = String(params.symbol || "NVDA").toUpperCase();
+  const interval = String(params.interval || "15m");
 
-  const interval = String((req.query && req.query.interval) || "15m");
+  if (!SYMBOL_RE.test(symbol)) return json(400, { error: "Invalid symbol." });
+  if (!RANGES[interval]) return json(400, { error: "Invalid interval." });
 
-  if (!SYMBOL_RE.test(symbol)) {
-    context.res = json(400, { error: "Invalid symbol." });
-    return;
-  }
-  if (!RANGES[interval]) {
-    context.res = json(400, { error: "Invalid interval." });
-    return;
-  }
-
-  const url =
-    "https://query1.finance.yahoo.com/v8/finance/chart/" +
-    encodeURIComponent(symbol) +
+  const path =
+    "/v8/finance/chart/" + encodeURIComponent(symbol) +
     "?interval=" + interval + "&range=" + RANGES[interval] + "&includePrePost=true";
 
   try {
-    const upstream = await fetch(url, {
-      headers: { "User-Agent": "Mozilla/5.0 (compatible; blog-live-quotes)" },
-      signal: AbortSignal.timeout(8000),
-    });
+    const upstream = await get("query1.finance.yahoo.com", path);
 
-    if (upstream.status === 404) {
-      context.res = json(404, { error: "Symbol not found." });
-      return;
-    }
+    if (upstream.status === 404) return json(404, { error: "Symbol not found." });
+    if (upstream.status !== 200) return json(502, { error: "Yahoo Finance returned " + upstream.status + "." });
 
-    if (!upstream.ok) {
-      context.res = json(502, { error: "Yahoo Finance returned " + upstream.status + "." });
-      return;
-    }
-
-    const body = await upstream.json();
+    const body = JSON.parse(upstream.body);
     const result = body && body.chart && body.chart.result && body.chart.result[0];
     if (!result) {
       const msg = body && body.chart && body.chart.error && body.chart.error.description;
-      context.res = json(404, { error: msg || "Symbol not found." });
-      return;
+      return json(404, { error: msg || "Symbol not found." });
     }
 
-    context.res = json(200, shape(result), { "Cache-Control": "public, max-age=3" });
+    return json(200, shape(result), { "Cache-Control": "public, max-age=3" });
   } catch (err) {
-    context.log.error(err);
-    context.res = json(502, { error: "Could not reach Yahoo Finance." });
+    console.error(err);
+    return json(502, { error: "Could not reach Yahoo Finance." });
   }
 };
+
+function get(host, path) {
+  return new Promise(function (resolve, reject) {
+    const req = https.get(
+      { host: host, path: path, headers: { "User-Agent": "Mozilla/5.0 (compatible; blog-live-quotes)" }, timeout: 8000 },
+      function (res) {
+        let data = "";
+        res.setEncoding("utf8");
+        res.on("data", function (chunk) { data += chunk; });
+        res.on("end", function () { resolve({ status: res.statusCode, body: data }); });
+      }
+    );
+    req.on("timeout", function () { req.destroy(new Error("Timed out")); });
+    req.on("error", reject);
+  });
+}
 
 function shape(result) {
   const meta = result.meta || {};
@@ -99,8 +99,8 @@ function round(n) {
 
 function json(status, body, headers) {
   return {
-    status,
+    statusCode: status,
     headers: Object.assign({ "Content-Type": "application/json" }, headers),
-    body,
+    body: JSON.stringify(body),
   };
 }
