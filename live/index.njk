@@ -6,54 +6,55 @@ eleventyNavigation:
   order: 4
 ---
 <style>
-  .live { max-width: 52rem; }
+  .live { max-width: 56rem; }
   .live h2 { margin: 0 0 .25rem; }
   .live .sub { margin: 0 0 1rem; color: #666; max-width: none; }
-  .tickers, .intervals { display: flex; flex-wrap: wrap; gap: .4rem; margin: 0 0 .75rem; align-items: center; }
-  .intervals .lbl { font-size: .85rem; color: #666; margin-right: .25rem; }
-  .tickers button, .intervals button {
-    font: inherit; padding: .3rem .7rem; border: 1px solid var(--gray);
+  .row { display: flex; flex-wrap: wrap; gap: .4rem; margin: 0 0 .6rem; align-items: center; }
+  .row .lbl { font-size: .85rem; color: #666; min-width: 4.2rem; }
+  .row button {
+    font: inherit; padding: .25rem .65rem; border: 1px solid var(--gray);
     background: var(--white); color: var(--darkgray); border-radius: 4px; cursor: pointer;
   }
-  .tickers button[aria-pressed="true"], .intervals button[aria-pressed="true"] { background: var(--blue); border-color: var(--blue); color: var(--white); }
-  .tickers button:focus-visible, .intervals button:focus-visible, .tickers input:focus-visible { outline: 2px solid var(--red); outline-offset: 2px; }
-  .tickers form { display: flex; gap: .4rem; }
-  .tickers input { font: inherit; width: 6rem; padding: .3rem .5rem; border: 1px solid var(--gray); border-radius: 4px; text-transform: uppercase; }
-  .quote { display: flex; flex-wrap: wrap; align-items: baseline; gap: .25rem 1.25rem; margin-bottom: .5rem; }
+  .row button[aria-pressed="true"] { background: var(--blue); border-color: var(--blue); color: var(--white); }
+  .row button:focus-visible, .row input:focus-visible, .row label:focus-within, .status button:focus-visible { outline: 2px solid var(--red); outline-offset: 2px; }
+  .row form { display: flex; gap: .4rem; }
+  .row input[type="text"] { font: inherit; width: 6rem; padding: .3rem .5rem; border: 1px solid var(--gray); border-radius: 4px; text-transform: uppercase; }
+  .checks { display: flex; flex-wrap: wrap; gap: .3rem 1rem; font-size: .9rem; color: #333; }
+  .checks label { display: inline-flex; align-items: center; gap: .3rem; cursor: pointer; }
+  .quote { display: flex; flex-wrap: wrap; align-items: baseline; gap: .25rem 1.25rem; margin: .75rem 0 .35rem; }
   .quote .price { font-size: 2.4rem; font-weight: 700; font-variant-numeric: tabular-nums; }
   .quote .chg { font-size: 1.1rem; font-weight: 600; font-variant-numeric: tabular-nums; }
   .up { color: #0a7a3d; } .down { color: #b3261e; }
-  .stats { display: flex; flex-wrap: wrap; gap: .25rem 1.5rem; color: #555; font-size: .9rem; margin-bottom: .5rem; font-variant-numeric: tabular-nums; }
-  .readout { display: flex; flex-wrap: wrap; gap: .25rem 1.5rem; font-size: .9rem; margin-bottom: 1rem; font-variant-numeric: tabular-nums; }
+  .stats, .readout { display: flex; flex-wrap: wrap; gap: .25rem 1.5rem; font-size: .9rem; margin-bottom: .5rem; font-variant-numeric: tabular-nums; }
+  .stats { color: #555; }
   .readout strong { font-weight: 600; }
   .panel-title { font-size: .8rem; color: #666; margin: .75rem 0 .15rem; }
-  .chartbox { position: relative; height: 20rem; }
-  .rsibox { position: relative; height: 9rem; }
-  .volbox { position: relative; height: 8rem; }
-  .macdbox { position: relative; height: 9rem; }
-  .options { display: flex; flex-wrap: wrap; gap: .25rem 1.25rem; margin: 0 0 .75rem; font-size: .9rem; color: #444; }
-  .options label { display: inline-flex; align-items: center; gap: .35rem; cursor: pointer; }
-  .note { font-size: .8rem; color: #777; margin: .15rem 0 0; max-width: none; }
-  .status { margin-top: .75rem; font-size: .85rem; color: #666; display: flex; align-items: center; gap: .5rem; }
-  .status button { font: inherit; font-size: .85rem; padding: .15rem .6rem; border: 1px solid var(--gray); background: var(--white); color: var(--darkgray); border-radius: 4px; cursor: pointer; margin-left: .25rem; }
-  .status button:focus-visible { outline: 2px solid var(--red); outline-offset: 2px; }
+  .box { position: relative; }
+  .box.price { height: 24rem; }
+  .box.vol { height: 7rem; }
+  .box.ind { height: 8rem; }
+  .hint { font-size: .8rem; color: #777; margin: .15rem 0 0; max-width: none; }
+  .status { margin-top: .75rem; font-size: .85rem; color: #666; display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; }
+  .status button { font: inherit; font-size: .85rem; padding: .15rem .6rem; border: 1px solid var(--gray); background: var(--white); color: var(--darkgray); border-radius: 4px; cursor: pointer; }
   .dot { width: .6rem; height: .6rem; border-radius: 50%; background: var(--gray); display: inline-block; }
   .dot.live { background: #0a7a3d; }
   .error { color: #b3261e; }
-  @media (prefers-reduced-motion: no-preference) { .dot.live { animation: pulse 2s infinite; } }
-  @keyframes pulse { 50% { opacity: .35; } }
+  [hidden] { display: none !important; }
 </style>
 
 <section class="live">
   <h2 id="name">Live Stocks</h2>
-  <p class="sub" id="exchange">Quotes from Yahoo Finance, updated when you open the page, change a symbol or interval, or press Refresh.</p>
+  <p class="sub" id="exchange">Quotes from Yahoo Finance, updated when you open the page, change a setting, or press Refresh.</p>
 
-  <div class="tickers" id="tickers" role="group" aria-label="Ticker"></div>
-  <div class="intervals" id="intervals" role="group" aria-label="Candle interval"><span class="lbl">Interval</span></div>
-
-  <div class="options">
-    <label><input type="checkbox" id="optExt"> Include pre-market and after-hours</label>
-    <label><input type="checkbox" id="optMA"> Show moving averages (50 and 200)</label>
+  <div class="row" id="tickers" role="group" aria-label="Ticker"></div>
+  <div class="row" id="intervals" role="group" aria-label="Candle interval"></div>
+  <div class="row" id="ranges" role="group" aria-label="Time range"></div>
+  <div class="row" id="views" role="group" aria-label="Chart type"></div>
+  <div class="row"><span class="lbl">Indicators</span>
+    <div class="checks" id="indicators"></div>
+  </div>
+  <div class="row"><span class="lbl">Data</span>
+    <div class="checks"><label><input type="checkbox" id="optExt"> Include pre-market and after-hours</label></div>
   </div>
 
   <div class="quote">
@@ -63,373 +64,402 @@ eleventyNavigation:
   <div class="stats" id="stats"></div>
   <div class="readout" id="readout"></div>
 
-  <div class="panel-title">Price with Bollinger bands (20, 2)</div>
-  <div class="chartbox"><canvas id="chart" role="img" aria-label="Price chart with Bollinger bands"></canvas></div>
+  <div class="panel-title" id="priceTitle">Price</div>
+  <div class="box price"><canvas id="chart" role="img" aria-label="Price chart"></canvas></div>
+  <p class="hint" id="hint" hidden></p>
 
-  <div class="panel-title">RSI (14)</div>
-  <div class="rsibox"><canvas id="rsi" role="img" aria-label="RSI chart"></canvas></div>
-
-  <div class="panel-title">MACD (12, 26, 9)</div>
-  <div class="macdbox"><canvas id="macd" role="img" aria-label="MACD chart"></canvas></div>
-
-  <div class="panel-title">Volume (green = bar closed up, red = closed down)</div>
-  <div class="volbox"><canvas id="vol" role="img" aria-label="Volume chart"></canvas></div>
-  <p class="note">Yahoo's intraday volume can be spiky or lumpy, so very tall bars are cut off at the top of the chart.</p>
+  <div id="p-vol" hidden>
+    <div class="panel-title">Volume (green = closed up, red = closed down)</div>
+    <div class="box vol"><canvas id="vol" role="img" aria-label="Volume chart"></canvas></div>
+  </div>
+  <div id="p-rsi" hidden>
+    <div class="panel-title">RSI (14)</div>
+    <div class="box ind"><canvas id="rsi" role="img" aria-label="RSI chart"></canvas></div>
+  </div>
+  <div id="p-macd" hidden>
+    <div class="panel-title">MACD (12, 26, 9)</div>
+    <div class="box ind"><canvas id="macd" role="img" aria-label="MACD chart"></canvas></div>
+  </div>
+  <div id="p-stoch" hidden>
+    <div class="panel-title">Stochastic (14, 3, 3)</div>
+    <div class="box ind"><canvas id="stoch" role="img" aria-label="Stochastic chart"></canvas></div>
+  </div>
+  <div id="p-atr" hidden>
+    <div class="panel-title">ATR (14), the typical price range per bar</div>
+    <div class="box ind"><canvas id="atr" role="img" aria-label="ATR chart"></canvas></div>
+  </div>
 
   <div class="status"><span class="dot" id="dot"></span><span id="status">Loading…</span><button type="button" id="refresh">Refresh</button></div>
+  <p class="hint">Data from Yahoo Finance, which can lag a few seconds and is not an order quote. Not financial advice.</p>
 </section>
 
-<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.js"></script>
 <script>
 (function () {
   var WATCHLIST = ["NVDA", "AMZN", "GOOGL", "META", "MSFT", "AAPL", "TSLA", "MU", "AMD", "DELL"];
-  var INTERVALS = [["1m", "1m"], ["5m", "5m"], ["15m", "15m"], ["60m", "1h (2 yr)"], ["1d", "1D (5 yr)"]];
-  var BB_N = 20, BB_K = 2, RSI_N = 14;
-  var symbol = (location.hash.slice(1) || "NVDA").toUpperCase();
-  var interval = "15m";
-  var priceChart, rsiChart, volChart, macdChart;
-  var showExt = false, showMA = false;
 
-  var $ = function (id) { return document.getElementById(id); };
-  var fmt = function (n, d) { return n == null ? "–" : n.toLocaleString("en-US", { minimumFractionDigits: d == null ? 2 : d, maximumFractionDigits: d == null ? 2 : d }); };
+  // Yahoo keeps minute-level bars only for a limited time, so each interval has its own ranges.
+  var FRAMES = {
+    "1m":  { label: "1m",  def: "1d",  ranges: [["1d", "1D"], ["5d", "5D"]] },
+    "5m":  { label: "5m",  def: "5d",  ranges: [["1d", "1D"], ["5d", "5D"], ["1mo", "1M"], ["60d", "2M"]] },
+    "15m": { label: "15m", def: "1mo", ranges: [["1d", "1D"], ["5d", "5D"], ["1mo", "1M"], ["60d", "2M"]] },
+    "60m": { label: "1h",  def: "2y",  ranges: [["1mo", "1M"], ["3mo", "3M"], ["6mo", "6M"], ["1y", "1Y"], ["2y", "2Y"]] },
+    "1d":  { label: "1D",  def: "5y",  ranges: [["1y", "1Y"], ["5y", "5Y"], ["10y", "10Y"]] }
+  };
+  var ORDER = ["1m", "5m", "15m", "60m", "1d"];
+  var INDS = [
+    ["bb", "Bollinger bands"], ["ma", "SMA 50 / 200"], ["vol", "Volume"], ["rsi", "RSI"],
+    ["macd", "MACD"], ["stoch", "Stochastic"], ["atr", "ATR"]
+  ];
+  var MAX_CANDLES = 700; // beyond this, bars are thinner than a pixel, so the line view reads better
 
-  /* ---- indicators, computed from closes ---- */
-
-  function bollinger(c) {
-    var mid = [], up = [], lo = [];
-    for (var i = 0; i < c.length; i++) {
-      if (i < BB_N - 1) { mid.push(null); up.push(null); lo.push(null); continue; }
-      var sum = 0, k;
-      for (k = i - BB_N + 1; k <= i; k++) sum += c[k];
-      var m = sum / BB_N, v = 0;
-      for (k = i - BB_N + 1; k <= i; k++) v += (c[k] - m) * (c[k] - m);
-      var sd = Math.sqrt(v / BB_N);
-      mid.push(m); up.push(m + BB_K * sd); lo.push(m - BB_K * sd);
+  var st = { symbol: (location.hash.slice(1) || "NVDA").toUpperCase(), interval: "15m", range: "1mo", candles: true, ext: false,
+             ind: { bb: true, ma: false, vol: true, rsi: true, macd: false, stoch: false, atr: false } };
+  try {
+    var saved = JSON.parse(localStorage.getItem("liveStocksPrefs") || "null");
+    if (saved) {
+      if (FRAMES[saved.interval]) { st.interval = saved.interval; st.range = saved.range; }
+      if (typeof saved.candles === "boolean") st.candles = saved.candles;
+      if (typeof saved.ext === "boolean") st.ext = saved.ext;
+      if (saved.ind) INDS.forEach(function (p) { if (typeof saved.ind[p[0]] === "boolean") st.ind[p[0]] = saved.ind[p[0]]; });
     }
-    return { mid: mid, up: up, lo: lo };
-  }
+  } catch (e) {}
+  if (!FRAMES[st.interval] || !FRAMES[st.interval].ranges.some(function (r) { return r[0] === st.range; })) st.range = FRAMES[st.interval].def;
+
+  var charts = {}, lastData = null;
+  var $ = function (id) { return document.getElementById(id); };
+  var fmt = function (n, d) { return n == null || isNaN(n) ? "–" : n.toLocaleString("en-US", { minimumFractionDigits: d == null ? 2 : d, maximumFractionDigits: d == null ? 2 : d }); };
+  function persist() { try { localStorage.setItem("liveStocksPrefs", JSON.stringify({ interval: st.interval, range: st.range, candles: st.candles, ext: st.ext, ind: st.ind })); } catch (e) {} }
+
+  /* ---------------- indicators (all calculated here from the bars) ---------------- */
 
   function sma(c, n) {
     var out = [], sum = 0;
     for (var i = 0; i < c.length; i++) {
-      sum += c[i];
-      if (i >= n) sum -= c[i - n];
+      sum += c[i]; if (i >= n) sum -= c[i - n];
       out.push(i >= n - 1 ? sum / n : null);
     }
     return out;
   }
-
+  function smaSparse(x, n) { // simple average over the last n non-null values
+    var out = [];
+    for (var i = 0; i < x.length; i++) {
+      if (i < n - 1) { out.push(null); continue; }
+      var s = 0, ok = true;
+      for (var j = i - n + 1; j <= i; j++) { if (x[j] == null) { ok = false; break; } s += x[j]; }
+      out.push(ok ? s / n : null);
+    }
+    return out;
+  }
   function ema(c, n) {
     var out = [], k = 2 / (n + 1), prev = null;
     for (var i = 0; i < c.length; i++) {
       if (i < n - 1) { out.push(null); continue; }
-      if (prev === null) {
-        var s = 0;
-        for (var j = i - n + 1; j <= i; j++) s += c[j];
-        prev = s / n;
-      } else {
-        prev = c[i] * k + prev * (1 - k);
-      }
+      if (prev === null) { var s = 0; for (var j = i - n + 1; j <= i; j++) s += c[j]; prev = s / n; }
+      else prev = c[i] * k + prev * (1 - k);
       out.push(prev);
     }
     return out;
   }
-
-  function macd(c) {
-    var fast = ema(c, 12), slow = ema(c, 26), line = [], i;
-    for (i = 0; i < c.length; i++) line.push(fast[i] != null && slow[i] != null ? fast[i] - slow[i] : null);
-    var firstIdx = line.findIndex(function (v) { return v != null; });
-    var sig = [], hist = [];
-    for (i = 0; i < c.length; i++) { sig.push(null); hist.push(null); }
-    if (firstIdx >= 0) {
-      var tail = ema(line.slice(firstIdx), 9);
-      for (i = 0; i < tail.length; i++) {
-        sig[firstIdx + i] = tail[i];
-        hist[firstIdx + i] = tail[i] != null ? line[firstIdx + i] - tail[i] : null;
-      }
+  function bollinger(c, n, k) {
+    var mid = [], up = [], lo = [];
+    for (var i = 0; i < c.length; i++) {
+      if (i < n - 1) { mid.push(null); up.push(null); lo.push(null); continue; }
+      var sum = 0, j; for (j = i - n + 1; j <= i; j++) sum += c[j];
+      var m = sum / n, v = 0; for (j = i - n + 1; j <= i; j++) v += (c[j] - m) * (c[j] - m);
+      var sd = Math.sqrt(v / n);
+      mid.push(m); up.push(m + k * sd); lo.push(m - k * sd);
     }
-    return { line: line, sig: sig, hist: hist };
+    return { mid: mid, up: up, lo: lo };
   }
-
-  // Wilder's RSI
-  function rsi(c) {
-    var out = [], gain = 0, loss = 0, i;
-    for (i = 0; i < c.length; i++) out.push(null);
-    if (c.length <= RSI_N) return out;
-    for (i = 1; i <= RSI_N; i++) {
-      var d = c[i] - c[i - 1];
-      if (d > 0) gain += d; else loss -= d;
-    }
-    var ag = gain / RSI_N, al = loss / RSI_N;
-    out[RSI_N] = al === 0 ? 100 : 100 - 100 / (1 + ag / al);
-    for (i = RSI_N + 1; i < c.length; i++) {
+  function rsi(c, n) { // Wilder's RSI
+    var out = [], i; for (i = 0; i < c.length; i++) out.push(null);
+    if (c.length <= n) return out;
+    var gain = 0, loss = 0;
+    for (i = 1; i <= n; i++) { var d = c[i] - c[i - 1]; if (d > 0) gain += d; else loss -= d; }
+    var ag = gain / n, al = loss / n;
+    out[n] = al === 0 ? 100 : 100 - 100 / (1 + ag / al);
+    for (i = n + 1; i < c.length; i++) {
       var dd = c[i] - c[i - 1];
-      ag = (ag * (RSI_N - 1) + (dd > 0 ? dd : 0)) / RSI_N;
-      al = (al * (RSI_N - 1) + (dd < 0 ? -dd : 0)) / RSI_N;
+      ag = (ag * (n - 1) + (dd > 0 ? dd : 0)) / n; al = (al * (n - 1) + (dd < 0 ? -dd : 0)) / n;
       out[i] = al === 0 ? 100 : 100 - 100 / (1 + ag / al);
     }
     return out;
   }
-
-  function fmtVol(v) {
-    if (v >= 1e9) return (v / 1e9).toFixed(1) + "B";
-    if (v >= 1e6) return (v / 1e6).toFixed(0) + "M";
-    if (v >= 1e3) return (v / 1e3).toFixed(0) + "K";
-    return String(v);
+  function macd(c) {
+    var f = ema(c, 12), s = ema(c, 26), line = [], i;
+    for (i = 0; i < c.length; i++) line.push(f[i] != null && s[i] != null ? f[i] - s[i] : null);
+    var first = line.findIndex(function (v) { return v != null; });
+    var sig = [], hist = []; for (i = 0; i < c.length; i++) { sig.push(null); hist.push(null); }
+    if (first >= 0) {
+      var tail = ema(line.slice(first), 9);
+      for (i = 0; i < tail.length; i++) { sig[first + i] = tail[i]; hist[first + i] = tail[i] != null ? line[first + i] - tail[i] : null; }
+    }
+    return { line: line, sig: sig, hist: hist };
+  }
+  function stochastic(B) { // %K 14, smoothed 3, %D 3
+    var raw = [];
+    for (var i = 0; i < B.length; i++) {
+      if (i < 13) { raw.push(null); continue; }
+      var hh = -Infinity, ll = Infinity;
+      for (var j = i - 13; j <= i; j++) { if (B[j].h > hh) hh = B[j].h; if (B[j].l < ll) ll = B[j].l; }
+      raw.push(hh === ll ? 50 : ((B[i].c - ll) / (hh - ll)) * 100);
+    }
+    var k = smaSparse(raw, 3), d = smaSparse(k, 3);
+    return { k: k, d: d };
+  }
+  function atr(B, n) { // Wilder's average true range
+    var out = [], tr = [], i;
+    for (i = 0; i < B.length; i++) {
+      tr.push(i === 0 ? B[i].h - B[i].l : Math.max(B[i].h - B[i].l, Math.abs(B[i].h - B[i - 1].c), Math.abs(B[i].l - B[i - 1].c)));
+      out.push(null);
+    }
+    if (B.length <= n) return out;
+    var a = 0; for (i = 1; i <= n; i++) a += tr[i]; a /= n; out[n] = a;
+    for (i = n + 1; i < B.length; i++) { a = (a * (n - 1) + tr[i]) / n; out[i] = a; }
+    return out;
   }
 
-  // Bar colours by direction; the axis top is capped so one bad bar can't flatten the rest.
-  function volumeBars(candles) {
-    var data = candles.map(function (c) { return c.v; });
-    var colors = candles.map(function (c) { return c.c >= c.o ? "rgba(10,122,61,0.7)" : "rgba(179,38,30,0.7)"; });
-    var sorted = data.filter(function (v) { return v > 0; }).sort(function (a, b) { return a - b; });
-    var p95 = sorted.length ? sorted[Math.floor(sorted.length * 0.95)] : 0;
-    return { data: data, colors: colors, max: p95 ? p95 * 3 : undefined };
+  /* ---------------- candlestick drawing ---------------- */
+
+  var candlePlugin = {
+    id: "candles",
+    afterDatasetsDraw: function (chart, args, opts) {
+      if (!opts || !opts.on || !opts.bars) return;
+      var x = chart.scales.x, y = chart.scales.y, area = chart.chartArea, bars = opts.bars, n = bars.length;
+      if (n < 2) return;
+      var step = Math.abs(x.getPixelForValue(1) - x.getPixelForValue(0));
+      var w = Math.max(1, Math.min(12, step * 0.7));
+      var ctx = chart.ctx;
+      ctx.save();
+      ctx.beginPath(); ctx.rect(area.left, area.top, area.right - area.left, area.bottom - area.top); ctx.clip();
+      for (var i = 0; i < n; i++) {
+        var px = x.getPixelForValue(i);
+        if (px < area.left - w || px > area.right + w) continue;
+        var b = bars[i], up = b.c >= b.o, col = up ? "#0a7a3d" : "#b3261e";
+        ctx.strokeStyle = col; ctx.fillStyle = col; ctx.lineWidth = 1;
+        ctx.beginPath(); ctx.moveTo(px, y.getPixelForValue(b.h)); ctx.lineTo(px, y.getPixelForValue(b.l)); ctx.stroke();
+        var yo = y.getPixelForValue(b.o), yc = y.getPixelForValue(b.c);
+        ctx.fillRect(px - w / 2, Math.min(yo, yc), w, Math.max(1, Math.abs(yo - yc)));
+      }
+      ctx.restore();
+    }
+  };
+
+  /* ---------------- controls ---------------- */
+
+  function button(parent, text, pressed, onClick) {
+    var b = document.createElement("button");
+    b.type = "button"; b.textContent = text; b.setAttribute("aria-pressed", String(pressed));
+    b.addEventListener("click", onClick); parent.appendChild(b); return b;
   }
+  function label(parent, text) { var s = document.createElement("span"); s.className = "lbl"; s.textContent = text; parent.appendChild(s); }
 
-  /* ---- controls ---- */
-
-  function renderTickers() {
-    var box = $("tickers");
-    box.textContent = "";
-    var list = WATCHLIST.indexOf(symbol) === -1 ? WATCHLIST.concat(symbol) : WATCHLIST;
-    list.forEach(function (s) {
-      var b = document.createElement("button");
-      b.type = "button";
-      b.textContent = s;
-      b.setAttribute("aria-pressed", String(s === symbol));
-      b.addEventListener("click", function () { select(s); });
-      box.appendChild(b);
-    });
-    var form = document.createElement("form");
-    var input = document.createElement("input");
-    input.id = "custom"; input.placeholder = "Symbol"; input.maxLength = 12;
-    input.setAttribute("aria-label", "Other symbol");
-    var go = document.createElement("button");
+  function renderControls() {
+    var box = $("tickers"); box.textContent = ""; label(box, "Stock");
+    var list = WATCHLIST.indexOf(st.symbol) === -1 ? WATCHLIST.concat(st.symbol) : WATCHLIST;
+    list.forEach(function (s) { button(box, s, s === st.symbol, function () { st.symbol = s; location.hash = s; renderControls(); load(); }); });
+    var form = document.createElement("form"), input = document.createElement("input"), go = document.createElement("button");
+    input.type = "text"; input.id = "custom"; input.placeholder = "Symbol"; input.maxLength = 12; input.setAttribute("aria-label", "Other symbol");
     go.type = "submit"; go.textContent = "Add";
     form.appendChild(input); form.appendChild(go);
-    form.addEventListener("submit", function (e) {
-      e.preventDefault();
-      var v = input.value.trim().toUpperCase();
-      if (v) select(v);
-    });
+    form.addEventListener("submit", function (e) { e.preventDefault(); var v = input.value.trim().toUpperCase(); if (v) { st.symbol = v; location.hash = v; renderControls(); load(); } });
     box.appendChild(form);
-  }
 
-  function renderIntervals() {
-    var box = $("intervals");
-    var lbl = box.querySelector(".lbl");
-    box.textContent = "";
-    box.appendChild(lbl);
-    INTERVALS.forEach(function (p) {
-      var b = document.createElement("button");
-      b.type = "button";
-      b.textContent = p[1];
-      b.setAttribute("aria-pressed", String(p[0] === interval));
-      b.addEventListener("click", function () { interval = p[0]; renderIntervals(); load(); });
-      box.appendChild(b);
+    var iv = $("intervals"); iv.textContent = ""; label(iv, "Candle size");
+    ORDER.forEach(function (k) {
+      button(iv, FRAMES[k].label, k === st.interval, function () { st.interval = k; st.range = FRAMES[k].def; persist(); renderControls(); load(); });
     });
-  }
+    var rg = $("ranges"); rg.textContent = ""; label(rg, "Time range");
+    FRAMES[st.interval].ranges.forEach(function (r) {
+      button(rg, r[1], r[0] === st.range, function () { st.range = r[0]; persist(); renderControls(); load(); });
+    });
+    var vw = $("views"); vw.textContent = ""; label(vw, "Chart type");
+    button(vw, "Candles", st.candles, function () { st.candles = true; persist(); renderControls(); if (lastData) draw(lastData); });
+    button(vw, "Line", !st.candles, function () { st.candles = false; persist(); renderControls(); if (lastData) draw(lastData); });
 
-  function select(s) {
-    symbol = s;
-    location.hash = s;
-    renderTickers();
-    load();
+    var ib = $("indicators"); ib.textContent = "";
+    INDS.forEach(function (p) {
+      var l = document.createElement("label"), c = document.createElement("input");
+      c.type = "checkbox"; c.checked = !!st.ind[p[0]]; c.id = "ind-" + p[0];
+      c.addEventListener("change", function () { st.ind[p[0]] = c.checked; persist(); if (lastData) draw(lastData); });
+      l.appendChild(c); l.appendChild(document.createTextNode(p[1])); ib.appendChild(l);
+    });
+    $("optExt").checked = st.ext;
   }
 
   function setStatus(text, live, isError) {
-    $("status").textContent = text;
-    $("status").className = isError ? "error" : "";
-    $("dot").className = "dot" + (live ? " live" : "");
+    $("status").textContent = text; $("status").className = isError ? "error" : ""; $("dot").className = "dot" + (live ? " live" : "");
   }
 
-  /* ---- drawing ---- */
+  /* ---------------- drawing ---------------- */
 
-  function labelFor(t, multiDay) {
-    var d = new Date(t * 1000);
-    if (interval === "1d") return d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "America/New_York" });
-    var time = d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: "America/New_York" });
-    if (!multiDay) return time;
-    var date = d.toLocaleDateString("en-US", interval === "60m" ? { month: "short", day: "numeric", year: "2-digit", timeZone: "America/New_York" } : { month: "short", day: "numeric", timeZone: "America/New_York" });
+  function tick(t) {
+    var d = new Date(t * 1000), tz = "America/New_York";
+    if (st.interval === "1d") return d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: tz });
+    var time = d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: tz });
+    if (st.interval === "1m" && st.range === "1d") return time;
+    var date = d.toLocaleDateString("en-US", st.interval === "60m" && (st.range === "1y" || st.range === "2y") ? { month: "short", day: "numeric", year: "2-digit", timeZone: tz } : { month: "short", day: "numeric", timeZone: tz });
     return date + " " + time;
   }
 
+  function baseOptions(extra) {
+    var o = {
+      responsive: true, maintainAspectRatio: false, animation: false,
+      interaction: { mode: "index", intersect: false },
+      plugins: { legend: { display: false } },
+      scales: { x: { ticks: { maxTicksLimit: 8, autoSkip: true, maxRotation: 0 }, grid: { display: false } }, y: {} }
+    };
+    for (var k in extra) o[k] = extra[k];
+    return o;
+  }
+  function make(id, cfg) { if (!charts[id]) charts[id] = new Chart($(id), cfg); return charts[id]; }
+  function line(lbl, data, color, w, dash) { return { label: lbl, data: data, borderColor: color, borderWidth: w || 1.3, borderDash: dash || [], pointRadius: 0, tension: 0 }; }
+  function put(chart, labels, sets) {
+    chart.data.labels = labels;
+    sets.forEach(function (s, i) { chart.data.datasets[i].data = s; });
+    chart.update("none");
+  }
+
   function draw(d) {
-    var closes = d.candles.map(function (c) { return c.c; });
-    var multiDay = interval !== "1m" && interval !== "1d";
-    var labels = d.candles.map(function (c) { return labelFor(c.t, multiDay); });
-    var bb = bollinger(closes), r = rsi(closes);
-    var vol = volumeBars(d.candles);
-    var ma50 = sma(closes, 50), ma200 = sma(closes, 200), mc = macd(closes);
-    var histColors = mc.hist.map(function (v) { return v == null ? "rgba(0,0,0,0)" : v >= 0 ? "rgba(10,122,61,0.6)" : "rgba(179,38,30,0.6)"; });
-    var up = d.change == null || d.change >= 0;
-    var color = up ? "#0a7a3d" : "#b3261e";
-    var BAND = "#3b6ea5";
+    var B = d.candles, n = B.length;
+    var closes = B.map(function (b) { return b.c; });
+    var labels = B.map(function (b) { return tick(b.t); });
+    var useCandles = st.candles && n <= MAX_CANDLES;
+    var up = d.change == null || d.change >= 0, color = up ? "#0a7a3d" : "#b3261e";
 
-    if (!priceChart) {
-      priceChart = new Chart($("chart"), {
-        type: "line",
-        data: {
-          labels: labels,
-          datasets: [
-            { label: "Price", data: closes, borderColor: color, borderWidth: 1.8, pointRadius: 0, tension: 0.1, order: 1 },
-            { label: "Upper band", data: bb.up, borderColor: BAND, borderWidth: 1, pointRadius: 0, fill: "+1", backgroundColor: "rgba(59,110,165,0.08)", order: 3 },
-            { label: "Lower band", data: bb.lo, borderColor: BAND, borderWidth: 1, pointRadius: 0, order: 3 },
-            { label: "Middle (SMA 20)", data: bb.mid, borderColor: BAND, borderWidth: 1, borderDash: [4, 4], pointRadius: 0, order: 2 },
-            { label: "SMA 50", data: ma50, borderColor: "#d98e04", borderWidth: 1.4, pointRadius: 0, hidden: !showMA, order: 2 },
-            { label: "SMA 200", data: ma200, borderColor: "#8a2be2", borderWidth: 1.4, pointRadius: 0, hidden: !showMA, order: 2 }
-          ]
-        },
-        options: {
-          responsive: true, maintainAspectRatio: false, animation: false,
-          interaction: { mode: "index", intersect: false },
-          plugins: { legend: { display: false }, tooltip: { callbacks: { label: function (c) { return c.dataset.label + ": $" + fmt(c.parsed.y); } } } },
-          scales: {
-            x: { ticks: { maxTicksLimit: 8, autoSkip: true }, grid: { display: false } },
-            y: { ticks: { callback: function (v) { return "$" + fmt(v); } } }
-          }
-        }
-      });
-      rsiChart = new Chart($("rsi"), {
-        type: "line",
-        data: {
-          labels: labels,
-          datasets: [
-            { label: "RSI", data: r, borderColor: "#6b4fa0", borderWidth: 1.6, pointRadius: 0, tension: 0.1 },
-            { label: "Overbought", data: labels.map(function () { return 70; }), borderColor: "#b3261e", borderWidth: 1, borderDash: [4, 4], pointRadius: 0 },
-            { label: "Oversold", data: labels.map(function () { return 30; }), borderColor: "#0a7a3d", borderWidth: 1, borderDash: [4, 4], pointRadius: 0 }
-          ]
-        },
-        options: {
-          responsive: true, maintainAspectRatio: false, animation: false,
-          interaction: { mode: "index", intersect: false },
-          plugins: { legend: { display: false }, tooltip: { filter: function (c) { return c.datasetIndex === 0; }, callbacks: { label: function (c) { return "RSI: " + fmt(c.parsed.y, 1); } } } },
-          scales: {
-            x: { ticks: { maxTicksLimit: 8, autoSkip: true }, grid: { display: false } },
-            y: { min: 0, max: 100, ticks: { autoSkip: false, stepSize: 10, callback: function (v) { return (v === 30 || v === 70 || v === 0 || v === 100) ? v : ""; } } }
-          }
-        }
-      });
-      macdChart = new Chart($("macd"), {
-        data: {
-          labels: labels,
-          datasets: [
-            { type: "bar", label: "Histogram", data: mc.hist, backgroundColor: histColors, borderWidth: 0, barPercentage: 1, categoryPercentage: 1 },
-            { type: "line", label: "MACD", data: mc.line, borderColor: "#1f5fa8", borderWidth: 1.3, pointRadius: 0 },
-            { type: "line", label: "Signal", data: mc.sig, borderColor: "#d98e04", borderWidth: 1.3, pointRadius: 0 }
-          ]
-        },
-        options: {
-          responsive: true, maintainAspectRatio: false, animation: false,
-          interaction: { mode: "index", intersect: false },
-          plugins: { legend: { display: false }, tooltip: { callbacks: { label: function (c) { return c.dataset.label + ": " + fmt(c.parsed.y, 3); } } } },
-          scales: {
-            x: { ticks: { maxTicksLimit: 8, autoSkip: true }, grid: { display: false } },
-            y: { ticks: { callback: function (v) { return fmt(v, 2); } } }
-          }
-        }
-      });
-      volChart = new Chart($("vol"), {
-        type: "bar",
-        data: { labels: labels, datasets: [{ label: "Volume", data: vol.data, backgroundColor: vol.colors, borderWidth: 0, barPercentage: 1, categoryPercentage: 1 }] },
-        options: {
-          responsive: true, maintainAspectRatio: false, animation: false,
-          interaction: { mode: "index", intersect: false },
-          plugins: { legend: { display: false }, tooltip: { callbacks: { label: function (c) { return "Volume: " + fmt(vol.data[c.dataIndex], 0); } } } },
-          scales: {
-            x: { ticks: { maxTicksLimit: 8, autoSkip: true }, grid: { display: false } },
-            y: { beginAtZero: true, max: vol.max, ticks: { callback: function (v) { return fmtVol(v); } } }
-          }
-        }
-      });
-    } else {
-      macdChart.data.labels = labels;
-      macdChart.data.datasets[0].data = mc.hist;
-      macdChart.data.datasets[0].backgroundColor = histColors;
-      macdChart.data.datasets[1].data = mc.line;
-      macdChart.data.datasets[2].data = mc.sig;
-      macdChart.update("none");
-      priceChart.data.datasets[4].data = ma50;
-      priceChart.data.datasets[5].data = ma200;
-      volChart.data.labels = labels;
-      volChart.data.datasets[0].data = vol.data;
-      volChart.data.datasets[0].backgroundColor = vol.colors;
-      volChart.options.scales.y.max = vol.max;
-      volChart.update("none");
-      var set = function (ch, arr) { ch.data.labels = labels; arr.forEach(function (a, i) { ch.data.datasets[i].data = a; }); ch.update("none"); };
-      priceChart.data.datasets[0].borderColor = color;
-      set(priceChart, [closes, bb.up, bb.lo, bb.mid, ma50, ma200]);
-      var flat = function (v) { return labels.map(function () { return v; }); };
-      set(rsiChart, [r, flat(70), flat(30)]);
-    }
+    var bb = bollinger(closes, 20, 2), r = rsi(closes, 14), mc = macd(closes), sto = stochastic(B), at = atr(B, 14);
+    var ma50 = sma(closes, 50), ma200 = sma(closes, 200);
 
-    // Readout for the latest bar
-    var i = closes.length - 1, last = closes[i];
-    var u = bb.up[i], l = bb.lo[i], rv = r[i];
-    var box = $("readout");
-    box.textContent = "";
-    function item(label, value, note) {
-      var s = document.createElement("span");
-      var b = document.createElement("strong");
-      b.textContent = value;
-      s.appendChild(document.createTextNode(label + " "));
-      s.appendChild(b);
-      if (note) s.appendChild(document.createTextNode(" " + note));
-      box.appendChild(s);
+    // panels
+    $("p-vol").hidden = !st.ind.vol; $("p-rsi").hidden = !st.ind.rsi; $("p-macd").hidden = !st.ind.macd;
+    $("p-stoch").hidden = !st.ind.stoch; $("p-atr").hidden = !st.ind.atr;
+    $("priceTitle").textContent = "Price" + (st.ind.bb ? " with Bollinger bands (20, 2)" : "") + (st.ind.ma ? ", SMA 50 and 200" : "");
+    var hint = $("hint");
+    if (st.candles && !useCandles) { hint.hidden = false; hint.textContent = "Showing a line because " + n + " bars are too many to draw as candles. Choose a shorter time range or bigger candle size to see candles."; }
+    else hint.hidden = true;
+
+    // price chart: datasets 0 close, 1 high, 2 low (scale only), then bands and averages
+    var price = make("chart", {
+      type: "line", plugins: [candlePlugin],
+      data: { labels: labels, datasets: [
+        line("Close", closes, color, 1.8),
+        { label: "High", data: [], borderColor: "transparent", borderWidth: 0, pointRadius: 0 },
+        { label: "Low", data: [], borderColor: "transparent", borderWidth: 0, pointRadius: 0 },
+        { label: "Upper band", data: [], borderColor: "#3b6ea5", borderWidth: 1, pointRadius: 0, fill: "+1", backgroundColor: "rgba(59,110,165,0.08)" },
+        line("Lower band", [], "#3b6ea5", 1),
+        line("SMA 20", [], "#3b6ea5", 1, [4, 4]),
+        line("SMA 50", [], "#d98e04", 1.4),
+        line("SMA 200", [], "#8a2be2", 1.4)
+      ] },
+      options: baseOptions({ plugins: { legend: { display: false }, candles: { on: false, bars: [] },
+        tooltip: { filter: function (c) { return c.datasetIndex === 0; }, callbacks: {
+          label: function (c) { var b = B[c.dataIndex]; return b ? ["Open $" + fmt(b.o), "High $" + fmt(b.h), "Low $" + fmt(b.l), "Close $" + fmt(b.c)] : ""; } } } },
+        scales: { x: { ticks: { maxTicksLimit: 8, autoSkip: true, maxRotation: 0 }, grid: { display: false } }, y: { ticks: { callback: function (v) { return "$" + fmt(v); } } } } })
+    });
+    var ds = price.data.datasets;
+    ds[0].borderColor = useCandles ? "transparent" : color;
+    ds[1].data = B.map(function (b) { return b.h; });
+    ds[2].data = B.map(function (b) { return b.l; });
+    [3, 4, 5].forEach(function (i) { ds[i].hidden = !st.ind.bb; });
+    [6, 7].forEach(function (i) { ds[i].hidden = !st.ind.ma; });
+    ds[3].data = bb.up; ds[4].data = bb.lo; ds[5].data = bb.mid; ds[6].data = ma50; ds[7].data = ma200;
+    ds[0].data = closes;
+    price.options.plugins.candles.on = useCandles; price.options.plugins.candles.bars = B;
+    price.data.labels = labels; price.update("none");
+
+    // volume
+    var vcol = B.map(function (b) { return b.c >= b.o ? "rgba(10,122,61,0.7)" : "rgba(179,38,30,0.7)"; });
+    var vs = B.map(function (b) { return b.v; }).filter(function (v) { return v > 0; }).sort(function (a, b) { return a - b; });
+    var vmax = vs.length ? vs[Math.floor(vs.length * 0.95)] * 3 : undefined;
+    var vol = make("vol", { type: "bar", data: { labels: labels, datasets: [{ label: "Volume", data: [], backgroundColor: [], borderWidth: 0, barPercentage: 1, categoryPercentage: 1 }] },
+      options: baseOptions({ plugins: { legend: { display: false }, tooltip: { callbacks: { label: function (c) { return "Volume: " + fmt(c.parsed.y, 0); } } } },
+        scales: { x: { ticks: { maxTicksLimit: 8, autoSkip: true, maxRotation: 0 }, grid: { display: false } }, y: { beginAtZero: true, ticks: { callback: function (v) { return v >= 1e9 ? (v / 1e9).toFixed(1) + "B" : v >= 1e6 ? (v / 1e6).toFixed(0) + "M" : v >= 1e3 ? (v / 1e3).toFixed(0) + "K" : v; } } } } }) });
+    vol.data.datasets[0].backgroundColor = vcol; vol.options.scales.y.max = vmax; put(vol, labels, [B.map(function (b) { return b.v; })]);
+
+    // RSI
+    var flat = function (v) { return labels.map(function () { return v; }); };
+    var rc = make("rsi", { type: "line", data: { labels: labels, datasets: [line("RSI", [], "#6b4fa0", 1.5), line("Overbought", [], "#b3261e", 1, [4, 4]), line("Oversold", [], "#0a7a3d", 1, [4, 4])] },
+      options: baseOptions({ plugins: { legend: { display: false }, tooltip: { filter: function (c) { return c.datasetIndex === 0; }, callbacks: { label: function (c) { return "RSI: " + fmt(c.parsed.y, 1); } } } },
+        scales: { x: { ticks: { maxTicksLimit: 8, autoSkip: true, maxRotation: 0 }, grid: { display: false } }, y: { min: 0, max: 100, ticks: { autoSkip: false, stepSize: 10, callback: function (v) { return v === 0 || v === 30 || v === 70 || v === 100 ? v : ""; } } } } }) });
+    put(rc, labels, [r, flat(70), flat(30)]);
+
+    // MACD
+    var hcol = mc.hist.map(function (v) { return v == null ? "rgba(0,0,0,0)" : v >= 0 ? "rgba(10,122,61,0.6)" : "rgba(179,38,30,0.6)"; });
+    var mcc = make("macd", { data: { labels: labels, datasets: [
+        { type: "bar", label: "Histogram", data: [], backgroundColor: [], borderWidth: 0, barPercentage: 1, categoryPercentage: 1 },
+        Object.assign({ type: "line" }, line("MACD", [], "#1f5fa8")), Object.assign({ type: "line" }, line("Signal", [], "#d98e04")) ] },
+      options: baseOptions({ plugins: { legend: { display: false }, tooltip: { callbacks: { label: function (c) { return c.dataset.label + ": " + fmt(c.parsed.y, 3); } } } },
+        scales: { x: { ticks: { maxTicksLimit: 8, autoSkip: true, maxRotation: 0 }, grid: { display: false } }, y: { ticks: { callback: function (v) { return fmt(v, 2); } } } } }) });
+    mcc.data.datasets[0].backgroundColor = hcol; put(mcc, labels, [mc.hist, mc.line, mc.sig]);
+
+    // Stochastic
+    var sc = make("stoch", { type: "line", data: { labels: labels, datasets: [line("%K", [], "#1f5fa8"), line("%D", [], "#d98e04"), line("80", [], "#b3261e", 1, [4, 4]), line("20", [], "#0a7a3d", 1, [4, 4])] },
+      options: baseOptions({ plugins: { legend: { display: false }, tooltip: { filter: function (c) { return c.datasetIndex < 2; }, callbacks: { label: function (c) { return c.dataset.label + ": " + fmt(c.parsed.y, 1); } } } },
+        scales: { x: { ticks: { maxTicksLimit: 8, autoSkip: true, maxRotation: 0 }, grid: { display: false } }, y: { min: 0, max: 100, ticks: { autoSkip: false, stepSize: 10, callback: function (v) { return v === 0 || v === 20 || v === 80 || v === 100 ? v : ""; } } } } }) });
+    put(sc, labels, [sto.k, sto.d, flat(80), flat(20)]);
+
+    // ATR
+    var ac = make("atr", { type: "line", data: { labels: labels, datasets: [line("ATR", [], "#555", 1.5)] },
+      options: baseOptions({ plugins: { legend: { display: false }, tooltip: { callbacks: { label: function (c) { return "ATR: $" + fmt(c.parsed.y, 3); } } } },
+        scales: { x: { ticks: { maxTicksLimit: 8, autoSkip: true, maxRotation: 0 }, grid: { display: false } }, y: { ticks: { callback: function (v) { return "$" + fmt(v, 2); } } } } }) });
+    put(ac, labels, [at]);
+
+    Object.keys(charts).forEach(function (k) { charts[k].resize(); });
+
+    // readout for the latest bar, enabled indicators only
+    var i = n - 1, last = closes[i], box = $("readout"); box.textContent = "";
+    function item(lbl, value, note) {
+      var s = document.createElement("span"), b = document.createElement("strong");
+      b.textContent = value; s.appendChild(document.createTextNode(lbl + " ")); s.appendChild(b);
+      if (note) s.appendChild(document.createTextNode(" " + note)); box.appendChild(s);
     }
-    if (rv != null) item("RSI", fmt(rv, 1), rv < 30 ? "(oversold)" : rv > 70 ? "(overbought)" : "");
-    var mh = mc.hist[i];
-    if (mh != null) item("MACD", fmt(mc.line[i], 2), mh >= 0 ? "(above signal)" : "(below signal)");
-    if (ma50[i] != null && ma200[i] != null) item("SMA 50 vs 200", ma50[i] > ma200[i] ? "50 above 200" : "50 below 200");
-    if (u != null) {
-      var pctB = (last - l) / (u - l);
-      item("%B", fmt(pctB, 2), pctB < 0 ? "(below lower band)" : pctB > 1 ? "(above upper band)" : "");
-      item("Band width", fmt(((u - l) / bb.mid[i]) * 100, 1) + "%");
-      item("Bands", "$" + fmt(l) + " – $" + fmt(u));
+    if (st.ind.rsi && r[i] != null) item("RSI", fmt(r[i], 1), r[i] < 30 ? "(oversold)" : r[i] > 70 ? "(overbought)" : "");
+    if (st.ind.macd && mc.hist[i] != null) item("MACD", fmt(mc.line[i], 2), mc.hist[i] >= 0 ? "(above signal)" : "(below signal)");
+    if (st.ind.stoch && sto.k[i] != null) item("Stoch %K", fmt(sto.k[i], 1), sto.k[i] < 20 ? "(oversold)" : sto.k[i] > 80 ? "(overbought)" : "");
+    if (st.ind.atr && at[i] != null) item("ATR", "$" + fmt(at[i], 2), "(" + fmt((at[i] / last) * 100, 2) + "% of price)");
+    if (st.ind.ma && ma50[i] != null && ma200[i] != null) item("SMA 50 vs 200", ma50[i] > ma200[i] ? "50 above 200" : "50 below 200");
+    if (st.ind.bb && bb.up[i] != null) {
+      var pb = (last - bb.lo[i]) / (bb.up[i] - bb.lo[i]);
+      item("%B", fmt(pb, 2), pb < 0 ? "(below lower band)" : pb > 1 ? "(above upper band)" : "");
+      item("Bands", "$" + fmt(bb.lo[i]) + " – $" + fmt(bb.up[i]));
     }
   }
 
   function render(d) {
+    lastData = d;
     $("name").textContent = d.name + " (" + d.symbol + ")";
     $("exchange").textContent = d.exchange + " · " + d.currency + " · Times in New York";
     $("price").textContent = "$" + fmt(d.price);
     var sign = d.change > 0 ? "+" : "";
     $("chg").textContent = sign + fmt(d.change) + " (" + sign + fmt(d.changePercent) + "%)";
     $("chg").className = "chg " + (d.change >= 0 ? "up" : "down");
-    $("stats").textContent = "";
+    var stats = $("stats"); stats.textContent = "";
     [["Prev close", "$" + fmt(d.previousClose)], ["Day high", "$" + fmt(d.dayHigh)], ["Day low", "$" + fmt(d.dayLow)], ["Volume", fmt(d.volume, 0)]].forEach(function (p) {
-      var s = document.createElement("span"); s.textContent = p[0] + " " + p[1]; $("stats").appendChild(s);
+      var s = document.createElement("span"); s.textContent = p[0] + " " + p[1]; stats.appendChild(s);
     });
     draw(d);
-
-    var ageSec = Math.floor(Date.now() / 1000) - d.marketTime;
-    var open = ageSec < 180;
+    var ageSec = Math.floor(Date.now() / 1000) - d.marketTime, open = ageSec < 180;
     var when = new Date(d.marketTime * 1000).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit", second: "2-digit", timeZone: "America/New_York" });
     setStatus(open ? "Live · last trade " + when + " ET" : "Market closed · last price " + when + " ET", open, false);
   }
 
   function load() {
-    fetch("/api/quote?symbol=" + encodeURIComponent(symbol) + "&interval=" + encodeURIComponent(interval) + (showExt ? "&ext=1" : ""))
+    setStatus("Loading…", false, false);
+    fetch("/api/quote?symbol=" + encodeURIComponent(st.symbol) + "&interval=" + encodeURIComponent(st.interval) + "&range=" + encodeURIComponent(st.range) + (st.ext ? "&ext=1" : ""))
       .then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j.error || "Request failed"); return j; }); })
       .then(render)
-      .catch(function (e) { setStatus(e.message + " Retrying…", false, true); });
+      .catch(function (e) { setStatus(e.message + " Press Refresh to retry.", false, true); });
   }
 
   window.addEventListener("hashchange", function () {
     var s = location.hash.slice(1).toUpperCase();
-    if (s && s !== symbol) { symbol = s; renderTickers(); load(); }
+    if (s && s !== st.symbol) { st.symbol = s; renderControls(); load(); }
   });
+  $("refresh").addEventListener("click", load);
+  $("optExt").addEventListener("change", function () { st.ext = this.checked; persist(); load(); });
 
-  $("refresh").addEventListener("click", function () { load(); });
-  $("optExt").addEventListener("change", function () { showExt = this.checked; load(); });
-  $("optMA").addEventListener("change", function () {
-    showMA = this.checked;
-    if (priceChart) { priceChart.data.datasets[4].hidden = !showMA; priceChart.data.datasets[5].hidden = !showMA; priceChart.update("none"); }
-  });
-
-  renderTickers();
-  renderIntervals();
+  renderControls();
   load();
 })();
 </script>

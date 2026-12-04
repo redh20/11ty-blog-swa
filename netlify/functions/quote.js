@@ -1,14 +1,22 @@
-// GET /api/quote?symbol=NVDA&interval=15m&ext=0   (interval: 1m, 5m, 15m, 60m, 1d; ext=1 adds pre/post-market)
-// Netlify Function. Proxies Yahoo Finance's unofficial chart endpoint (no key needed) and
-// returns the latest price plus intraday closes. Yahoo blocks browsers via CORS, so the call
-// has to happen server-side, here. Uses Node's https module so it runs on any Node version.
+// GET /api/quote?symbol=NVDA&interval=15m&range=1mo&ext=0
+//   interval: 1m, 5m, 15m, 60m, 1d     range: depends on interval (see FRAMES)     ext=1 adds pre/post-market
+// Netlify Function. Proxies Yahoo Finance's unofficial chart endpoint (no key needed) and returns the
+// latest quote plus OHLCV bars. Yahoo blocks browsers via CORS, so the call has to happen server-side, here.
+// Uses Node's https module so it runs on any Node version.
 
 const https = require("https");
 
 const SYMBOL_RE = /^[A-Z0-9.\-^=]{1,12}$/;
 
-// Longer ranges for the coarser intervals so RSI and Bollinger bands have bars to warm up on.
-const RANGES = { "1m": "1d", "5m": "5d", "15m": "5d", "60m": "2y", "1d": "5y" };
+// Allowed ranges per interval. Yahoo only keeps minute data for a limited time:
+// 1m about 7 days, 5m and 15m 60 days, hourly 2 years. Daily goes back much further.
+const FRAMES = {
+  "1m":  { def: "1d",  ranges: ["1d", "5d"],                         align: 60 },
+  "5m":  { def: "5d",  ranges: ["1d", "5d", "1mo", "60d"],          align: 300 },
+  "15m": { def: "1mo", ranges: ["1d", "5d", "1mo", "60d"],          align: 900 },
+  "60m": { def: "2y",  ranges: ["1mo", "3mo", "6mo", "1y", "2y"],   align: 1800 },
+  "1d":  { def: "5y",  ranges: ["1y", "5y", "10y"],                 align: 0 },
+};
 
 exports.handler = async function (event) {
   const params = event.queryStringParameters || {};
@@ -17,11 +25,14 @@ exports.handler = async function (event) {
   const ext = params.ext === "1";
 
   if (!SYMBOL_RE.test(symbol)) return json(400, { error: "Invalid symbol." });
-  if (!RANGES[interval]) return json(400, { error: "Invalid interval." });
+  const frame = FRAMES[interval];
+  if (!frame) return json(400, { error: "Invalid interval." });
+  const range = String(params.range || frame.def);
+  if (frame.ranges.indexOf(range) === -1) return json(400, { error: "Invalid range for this interval." });
 
   const path =
     "/v8/finance/chart/" + encodeURIComponent(symbol) +
-    "?interval=" + interval + "&range=" + RANGES[interval] + "&includePrePost=" + ext;
+    "?interval=" + interval + "&range=" + range + "&includePrePost=" + ext;
 
   try {
     const upstream = await get("query1.finance.yahoo.com", path);
@@ -36,8 +47,8 @@ exports.handler = async function (event) {
       return json(404, { error: msg || "Symbol not found." });
     }
 
-    const longRange = interval === "60m" || interval === "1d";
-    return json(200, shape(result), { "Cache-Control": "public, max-age=" + (longRange ? 30 : 3) });
+    const long = interval === "60m" || interval === "1d" || range === "60d" || range === "1mo";
+    return json(200, shape(result, frame.align), { "Cache-Control": "public, max-age=" + (long ? 30 : 3) });
   } catch (err) {
     console.error(err);
     return json(502, { error: "Could not reach Yahoo Finance." });
@@ -47,7 +58,7 @@ exports.handler = async function (event) {
 function get(host, path) {
   return new Promise(function (resolve, reject) {
     const req = https.get(
-      { host: host, path: path, headers: { "User-Agent": "Mozilla/5.0 (compatible; blog-live-quotes)" }, timeout: 8000 },
+      { host: host, path: path, headers: { "User-Agent": "Mozilla/5.0 (compatible; blog-live-quotes)" }, timeout: 10000 },
       function (res) {
         let data = "";
         res.setEncoding("utf8");
@@ -60,18 +71,37 @@ function get(host, path) {
   });
 }
 
-function shape(result) {
+function shape(result, align) {
   const meta = result.meta || {};
-  const quote = (result.indicators && result.indicators.quote && result.indicators.quote[0]) || {};
-  const closes = quote.close || [];
-  const opens = quote.open || [];
-  const volumes = quote.volume || [];
+  const q = (result.indicators && result.indicators.quote && result.indicators.quote[0]) || {};
   const times = result.timestamp || [];
 
-  // t = time, o = open, c = close, v = volume for each bar
+  // t = time, o/h/l/c = open/high/low/close, v = volume.
+  // Skip bars with no close. Drop the stray snapshot bar Yahoo adds at the current moment: it is not
+  // on an interval boundary, has no volume, and would show up as a fake last candle.
   const candles = [];
   for (let i = 0; i < times.length; i++) {
-    if (closes[i] != null) candles.push({ t: times[i], o: round(opens[i] != null ? opens[i] : closes[i]), c: round(closes[i]), v: volumes[i] || 0 });
+    const c = q.close && q.close[i];
+    if (c == null) continue;
+    if (align && times[i] % align !== 0) continue;
+    const o = q.open && q.open[i] != null ? q.open[i] : c;
+    const h = q.high && q.high[i] != null ? q.high[i] : Math.max(o, c);
+    const l = q.low && q.low[i] != null ? q.low[i] : Math.min(o, c);
+    candles.push({ t: times[i], o: round(o), h: round(Math.max(h, o, c)), l: round(Math.min(l, o, c)), c: round(c), v: (q.volume && q.volume[i]) || 0 });
+  }
+
+  // Same idea at the end of the series: a flat bar with no volume is a placeholder, not a trading interval.
+  // It carries the official closing-auction price, so fold that price into the last real bar.
+  if (align) {
+    while (candles.length > 1) {
+      const b = candles[candles.length - 1];
+      if (!(b.v === 0 && b.o === b.h && b.h === b.l && b.l === b.c)) break;
+      candles.pop();
+      const last = candles[candles.length - 1];
+      last.c = b.c;
+      last.h = Math.max(last.h, b.c);
+      last.l = Math.min(last.l, b.c);
+    }
   }
 
   const price = meta.regularMarketPrice;
@@ -93,8 +123,6 @@ function shape(result) {
     dayLow: round(meta.regularMarketDayLow),
     volume: meta.regularMarketVolume,
     marketTime: meta.regularMarketTime,
-    regularStart: meta.currentTradingPeriod && meta.currentTradingPeriod.regular.start,
-    regularEnd: meta.currentTradingPeriod && meta.currentTradingPeriod.regular.end,
     candles,
   };
 }
