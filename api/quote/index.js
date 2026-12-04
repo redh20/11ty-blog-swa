@@ -1,22 +1,31 @@
-// GET /api/quote?symbol=NVDA
+// GET /api/quote?symbol=NVDA&interval=15m   (interval: 1m, 5m, 15m, 60m)
 // Proxies Yahoo Finance's unofficial chart endpoint (no key needed) and returns
 // the latest price plus today's 1-minute candles. Yahoo blocks browsers via CORS,
 // so the call has to happen server-side, here.
 
 const SYMBOL_RE = /^[A-Z0-9.\-^=]{1,12}$/;
 
+// Longer ranges for the coarser intervals so RSI and Bollinger bands have bars to warm up on.
+const RANGES = { "1m": "1d", "5m": "5d", "15m": "5d", "60m": "1mo" };
+
 module.exports = async function (context, req) {
   const symbol = String((req.query && req.query.symbol) || "NVDA").toUpperCase();
 
+  const interval = String((req.query && req.query.interval) || "15m");
+
   if (!SYMBOL_RE.test(symbol)) {
     context.res = json(400, { error: "Invalid symbol." });
+    return;
+  }
+  if (!RANGES[interval]) {
+    context.res = json(400, { error: "Invalid interval." });
     return;
   }
 
   const url =
     "https://query1.finance.yahoo.com/v8/finance/chart/" +
     encodeURIComponent(symbol) +
-    "?interval=1m&range=1d&includePrePost=true";
+    "?interval=" + interval + "&range=" + RANGES[interval] + "&includePrePost=true";
 
   try {
     const upstream = await fetch(url, {
@@ -60,11 +69,13 @@ function shape(result) {
   }
 
   const price = meta.regularMarketPrice;
-  const prev = meta.chartPreviousClose != null ? meta.chartPreviousClose : meta.previousClose;
+  // previousClose is yesterday's close; chartPreviousClose is the close before the requested range.
+  const prev = meta.previousClose != null ? meta.previousClose : meta.chartPreviousClose;
   const change = price != null && prev != null ? price - prev : null;
 
   return {
     symbol: meta.symbol,
+    interval: meta.dataGranularity,
     name: meta.longName || meta.shortName || meta.symbol,
     currency: meta.currency,
     exchange: meta.fullExchangeName,
