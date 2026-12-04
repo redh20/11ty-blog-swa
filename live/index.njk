@@ -33,6 +33,7 @@ eleventyNavigation:
   .box.price { height: 24rem; }
   .box.vol { height: 7rem; }
   .box.ind { height: 8rem; }
+  .row .hint { margin: 0 .4rem; }
   .hint { font-size: .8rem; color: #777; margin: .15rem 0 0; max-width: none; }
   .status { margin-top: .75rem; font-size: .85rem; color: #666; display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; }
   .status button { font: inherit; font-size: .85rem; padding: .15rem .6rem; border: 1px solid var(--gray); background: var(--white); color: var(--darkgray); border-radius: 4px; cursor: pointer; }
@@ -50,6 +51,12 @@ eleventyNavigation:
   <div class="row" id="intervals" role="group" aria-label="Candle interval"></div>
   <div class="row" id="ranges" role="group" aria-label="Time range"></div>
   <div class="row" id="views" role="group" aria-label="Chart type"></div>
+  <div class="row"><span class="lbl">Zoom</span>
+    <button type="button" id="zin" title="Zoom in">+</button><button type="button" id="zout" title="Zoom out">−</button>
+    <button type="button" id="zleft" title="Earlier">◀</button><button type="button" id="zright" title="Later">▶</button>
+    <button type="button" id="zall" title="Show everything">All</button><button type="button" id="zreset" title="Back to the default view">Reset</button>
+    <span class="hint" id="zoomInfo"></span><span class="hint">Tip: scroll wheel zooms, drag the chart to move.</span>
+  </div>
   <div class="row"><span class="lbl">Indicators</span>
     <div class="checks" id="indicators"></div>
   </div>
@@ -126,7 +133,19 @@ eleventyNavigation:
   } catch (e) {}
   if (!FRAMES[st.interval] || !FRAMES[st.interval].ranges.some(function (r) { return r[0] === st.range; })) st.range = FRAMES[st.interval].def;
 
-  var charts = {}, lastData = null;
+  var charts = {}, lastData = null, view = { s: null, e: null };
+  function defaultView(total) { view.e = total; view.s = total > MAX_CANDLES ? total - 250 : 0; }
+  function zoom(factor, center) { // factor < 1 zooms in
+    if (!lastData) return;
+    var total = lastData.candles.length, len = view.e - view.s, nl = Math.max(20, Math.min(total, Math.round(len * factor)));
+    var c = center == null ? 0.5 : center, mid = view.s + len * c;
+    var s = Math.round(mid - nl * c); s = Math.max(0, Math.min(total - nl, s));
+    view.s = s; view.e = s + nl; draw(lastData);
+  }
+  function pan(bars) {
+    var total = lastData.candles.length, len = view.e - view.s, s = Math.max(0, Math.min(total - len, view.s + bars));
+    if (s !== view.s) { view.s = s; view.e = s + len; draw(lastData); }
+  }
   var $ = function (id) { return document.getElementById(id); };
   var fmt = function (n, d) { return n == null || isNaN(n) ? "–" : n.toLocaleString("en-US", { minimumFractionDigits: d == null ? 2 : d, maximumFractionDigits: d == null ? 2 : d }); };
   function persist() { try { localStorage.setItem("liveStocksPrefs", JSON.stringify({ interval: st.interval, range: st.range, candles: st.candles, ext: st.ext, ind: st.ind })); } catch (e) {} }
@@ -322,21 +341,29 @@ eleventyNavigation:
   }
 
   function draw(d) {
-    var B = d.candles, n = B.length;
-    var closes = B.map(function (b) { return b.c; });
-    var labels = B.map(function (b) { return tick(b.t); });
+    var FB = d.candles, total = FB.length;
+    var fc = FB.map(function (b) { return b.c; });
+    // indicators use the full history, then we show only the zoomed window
+    var fbb = bollinger(fc, 20, 2), fr = rsi(fc, 14), fmc = macd(fc), fsto = stochastic(FB), fat = atr(FB, 14);
+    var fma50 = sma(fc, 50), fma200 = sma(fc, 200);
+    if (view.e == null || view.e > total) view.e = total;
+    if (view.s == null || view.s < 0) view.s = 0;
+    if (view.e - view.s < 20) view.s = Math.max(0, view.e - 20);
+    var S = view.s, E = view.e, sl = function (a) { return a.slice(S, E); };
+    var B = sl(FB), n = B.length;
+    var closes = sl(fc), labels = B.map(function (b) { return tick(b.t); });
+    var bb = { mid: sl(fbb.mid), up: sl(fbb.up), lo: sl(fbb.lo) }, r = sl(fr), mc = { line: sl(fmc.line), sig: sl(fmc.sig), hist: sl(fmc.hist) };
+    var sto = { k: sl(fsto.k), d: sl(fsto.d) }, at = sl(fat), ma50 = sl(fma50), ma200 = sl(fma200);
     var useCandles = st.candles && n <= MAX_CANDLES;
     var up = d.change == null || d.change >= 0, color = up ? "#0a7a3d" : "#b3261e";
-
-    var bb = bollinger(closes, 20, 2), r = rsi(closes, 14), mc = macd(closes), sto = stochastic(B), at = atr(B, 14);
-    var ma50 = sma(closes, 50), ma200 = sma(closes, 200);
+    $("zoomInfo").textContent = "Showing " + n + " of " + total + " bars";
 
     // panels
     $("p-vol").hidden = !st.ind.vol; $("p-rsi").hidden = !st.ind.rsi; $("p-macd").hidden = !st.ind.macd;
     $("p-stoch").hidden = !st.ind.stoch; $("p-atr").hidden = !st.ind.atr;
     $("priceTitle").textContent = "Price" + (st.ind.bb ? " with Bollinger bands (20, 2)" : "") + (st.ind.ma ? ", SMA 50 and 200" : "");
     var hint = $("hint");
-    if (st.candles && !useCandles) { hint.hidden = false; hint.textContent = "Showing a line because " + n + " bars are too many to draw as candles. Choose a shorter time range or bigger candle size to see candles."; }
+    if (st.candles && !useCandles) { hint.hidden = false; hint.textContent = "Showing a line because " + n + " bars are too many to draw as candles. Zoom in (scroll wheel, or the + button) to see candles."; }
     else hint.hidden = true;
 
     // price chart: datasets 0 close, 1 high, 2 low (scale only), then bands and averages
@@ -427,7 +454,9 @@ eleventyNavigation:
   }
 
   function render(d) {
+    var fresh = !lastData || lastData.symbol !== d.symbol || lastData.interval !== d.interval || lastData.candles.length !== d.candles.length;
     lastData = d;
+    if (fresh) defaultView(d.candles.length);
     $("name").textContent = d.name + " (" + d.symbol + ")";
     $("exchange").textContent = d.exchange + " · " + d.currency + " · Times in New York";
     $("price").textContent = "$" + fmt(d.price);
@@ -458,6 +487,28 @@ eleventyNavigation:
   });
   $("refresh").addEventListener("click", load);
   $("optExt").addEventListener("change", function () { st.ext = this.checked; persist(); load(); });
+
+  $("zin").addEventListener("click", function () { zoom(0.5); });
+  $("zout").addEventListener("click", function () { zoom(2, 1); });
+  $("zleft").addEventListener("click", function () { if (lastData) pan(-Math.round((view.e - view.s) / 3)); });
+  $("zright").addEventListener("click", function () { if (lastData) pan(Math.round((view.e - view.s) / 3)); });
+  $("zall").addEventListener("click", function () { if (lastData) { view.s = 0; view.e = lastData.candles.length; draw(lastData); } });
+  $("zreset").addEventListener("click", function () { if (lastData) { defaultView(lastData.candles.length); draw(lastData); } });
+  var cv = $("chart"), drag = null;
+  cv.style.touchAction = "pan-y";
+  cv.addEventListener("wheel", function (e) {
+    if (!lastData) return; e.preventDefault();
+    var rc = cv.getBoundingClientRect(), c = Math.max(0, Math.min(1, (e.clientX - rc.left) / rc.width));
+    zoom(e.deltaY < 0 ? 0.8 : 1.25, c);
+  }, { passive: false });
+  cv.addEventListener("pointerdown", function (e) { drag = { x: e.clientX, s: view.s }; cv.setPointerCapture(e.pointerId); });
+  cv.addEventListener("pointermove", function (e) {
+    if (!drag || !lastData) return;
+    var rc = cv.getBoundingClientRect(), per = (view.e - view.s) / rc.width, target = drag.s - Math.round((e.clientX - drag.x) * per);
+    pan(target - view.s);
+  });
+  cv.addEventListener("pointerup", function () { drag = null; });
+  cv.addEventListener("pointercancel", function () { drag = null; });
 
   renderControls();
   load();
