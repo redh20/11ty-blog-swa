@@ -44,7 +44,7 @@ eleventyNavigation:
 
 <section class="live">
   <h2 id="name">Live Stocks</h2>
-  <p class="sub" id="exchange">Quotes from Yahoo Finance, refreshed every 5 seconds for minute-level views and every minute for the 2-year and 5-year views.</p>
+  <p class="sub" id="exchange">Quotes from Yahoo Finance, refreshed every 5 seconds while the market is open (minute-level views), and every minute otherwise.</p>
 
   <div class="tickers" id="tickers" role="group" aria-label="Ticker"></div>
   <div class="intervals" id="intervals" role="group" aria-label="Candle interval"><span class="lbl">Interval</span></div>
@@ -87,7 +87,7 @@ eleventyNavigation:
   var symbol = (location.hash.slice(1) || "NVDA").toUpperCase();
   var interval = "15m";
   var priceChart, rsiChart, volChart, macdChart, timer;
-  var showExt = false, showMA = false;
+  var showExt = false, showMA = false, marketOpen = false;
 
   var $ = function (id) { return document.getElementById(id); };
   var fmt = function (n, d) { return n == null ? "–" : n.toLocaleString("en-US", { minimumFractionDigits: d == null ? 2 : d, maximumFractionDigits: d == null ? 2 : d }); };
@@ -404,6 +404,7 @@ eleventyNavigation:
 
     var ageSec = Math.floor(Date.now() / 1000) - d.marketTime;
     var open = ageSec < 180;
+    if (open !== marketOpen) { marketOpen = open; start(); }
     var when = new Date(d.marketTime * 1000).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit", second: "2-digit", timeZone: "America/New_York" });
     setStatus(open ? "Live · last trade " + when + " ET" : "Market closed · last price " + when + " ET", open, false);
   }
@@ -418,7 +419,8 @@ eleventyNavigation:
   // Long ranges download thousands of bars, so refresh them less often.
   function start() {
     clearInterval(timer);
-    var ms = interval === "60m" || interval === "1d" ? SLOW_MS : FAST_MS;
+    // Poll fast only while the market is open and a minute-level view is selected.
+    var ms = interval === "60m" || interval === "1d" || !marketOpen ? SLOW_MS : FAST_MS;
     timer = setInterval(function () { if (!document.hidden) load(); }, ms);
   }
 
