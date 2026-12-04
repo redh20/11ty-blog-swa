@@ -37,6 +37,7 @@ module.exports = function(eleventyConfig) {
 
   eleventyConfig.addPassthroughCopy("img");
   eleventyConfig.addPassthroughCopy("css");
+  eleventyConfig.addPassthroughCopy("saved");
 
   /* Markdown Overrides */
   let markdownLibrary = markdownIt({
