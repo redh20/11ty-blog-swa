@@ -46,7 +46,7 @@ eleventyNavigation:
 
 <section class="live">
   <h2 id="name">Live Stocks</h2>
-  <p class="sub" id="exchange">Quotes from Yahoo Finance, refreshed every 5 seconds while the market is open. When it is closed, press Refresh to update.</p>
+  <p class="sub" id="exchange">Quotes from Yahoo Finance, updated when you open the page, change a symbol or interval, or press Refresh.</p>
 
   <div class="tickers" id="tickers" role="group" aria-label="Ticker"></div>
   <div class="intervals" id="intervals" role="group" aria-label="Candle interval"><span class="lbl">Interval</span></div>
@@ -84,12 +84,11 @@ eleventyNavigation:
 (function () {
   var WATCHLIST = ["NVDA", "AMZN", "GOOGL", "META", "MSFT", "AAPL", "TSLA", "MU", "AMD", "DELL"];
   var INTERVALS = [["1m", "1m"], ["5m", "5m"], ["15m", "15m"], ["60m", "1h (2 yr)"], ["1d", "1D (5 yr)"]];
-  var FAST_MS = 5000, SLOW_MS = 60000;
   var BB_N = 20, BB_K = 2, RSI_N = 14;
   var symbol = (location.hash.slice(1) || "NVDA").toUpperCase();
   var interval = "15m";
-  var priceChart, rsiChart, volChart, macdChart, timer;
-  var showExt = false, showMA = false, marketOpen = false;
+  var priceChart, rsiChart, volChart, macdChart;
+  var showExt = false, showMA = false;
 
   var $ = function (id) { return document.getElementById(id); };
   var fmt = function (n, d) { return n == null ? "–" : n.toLocaleString("en-US", { minimumFractionDigits: d == null ? 2 : d, maximumFractionDigits: d == null ? 2 : d }); };
@@ -227,7 +226,7 @@ eleventyNavigation:
       b.type = "button";
       b.textContent = p[1];
       b.setAttribute("aria-pressed", String(p[0] === interval));
-      b.addEventListener("click", function () { interval = p[0]; renderIntervals(); load(); start(); });
+      b.addEventListener("click", function () { interval = p[0]; renderIntervals(); load(); });
       box.appendChild(b);
     });
   }
@@ -406,7 +405,6 @@ eleventyNavigation:
 
     var ageSec = Math.floor(Date.now() / 1000) - d.marketTime;
     var open = ageSec < 180;
-    if (open !== marketOpen) { marketOpen = open; start(); }
     var when = new Date(d.marketTime * 1000).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit", second: "2-digit", timeZone: "America/New_York" });
     setStatus(open ? "Live · last trade " + when + " ET" : "Market closed · last price " + when + " ET", open, false);
   }
@@ -416,16 +414,6 @@ eleventyNavigation:
       .then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j.error || "Request failed"); return j; }); })
       .then(render)
       .catch(function (e) { setStatus(e.message + " Retrying…", false, true); });
-  }
-
-  // Long ranges download thousands of bars, so refresh them less often.
-  function start() {
-    clearInterval(timer);
-    // Auto-refresh only while the market is open. When it's closed the page updates on demand:
-    // when you open it, change symbol or interval, or press Refresh.
-    if (!marketOpen) return;
-    var ms = interval === "60m" || interval === "1d" ? SLOW_MS : FAST_MS;
-    timer = setInterval(function () { if (!document.hidden) load(); }, ms);
   }
 
   window.addEventListener("hashchange", function () {
@@ -443,6 +431,5 @@ eleventyNavigation:
   renderTickers();
   renderIntervals();
   load();
-  start();
 })();
 </script>
