@@ -35,6 +35,8 @@ eleventyNavigation:
   .options label { display: inline-flex; align-items: center; gap: .35rem; cursor: pointer; }
   .note { font-size: .8rem; color: #777; margin: .15rem 0 0; max-width: none; }
   .status { margin-top: .75rem; font-size: .85rem; color: #666; display: flex; align-items: center; gap: .5rem; }
+  .status button { font: inherit; font-size: .85rem; padding: .15rem .6rem; border: 1px solid var(--gray); background: var(--white); color: var(--darkgray); border-radius: 4px; cursor: pointer; margin-left: .25rem; }
+  .status button:focus-visible { outline: 2px solid var(--red); outline-offset: 2px; }
   .dot { width: .6rem; height: .6rem; border-radius: 50%; background: var(--gray); display: inline-block; }
   .dot.live { background: #0a7a3d; }
   .error { color: #b3261e; }
@@ -44,7 +46,7 @@ eleventyNavigation:
 
 <section class="live">
   <h2 id="name">Live Stocks</h2>
-  <p class="sub" id="exchange">Quotes from Yahoo Finance, refreshed every 5 seconds while the market is open (minute-level views), and every minute otherwise.</p>
+  <p class="sub" id="exchange">Quotes from Yahoo Finance, refreshed every 5 seconds while the market is open. When it is closed, press Refresh to update.</p>
 
   <div class="tickers" id="tickers" role="group" aria-label="Ticker"></div>
   <div class="intervals" id="intervals" role="group" aria-label="Candle interval"><span class="lbl">Interval</span></div>
@@ -74,7 +76,7 @@ eleventyNavigation:
   <div class="volbox"><canvas id="vol" role="img" aria-label="Volume chart"></canvas></div>
   <p class="note">Yahoo's intraday volume can be spiky or lumpy, so very tall bars are cut off at the top of the chart.</p>
 
-  <div class="status"><span class="dot" id="dot"></span><span id="status">Loading…</span></div>
+  <div class="status"><span class="dot" id="dot"></span><span id="status">Loading…</span><button type="button" id="refresh">Refresh</button></div>
 </section>
 
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
@@ -419,8 +421,10 @@ eleventyNavigation:
   // Long ranges download thousands of bars, so refresh them less often.
   function start() {
     clearInterval(timer);
-    // Poll fast only while the market is open and a minute-level view is selected.
-    var ms = interval === "60m" || interval === "1d" || !marketOpen ? SLOW_MS : FAST_MS;
+    // Auto-refresh only while the market is open. When it's closed the page updates on demand:
+    // when you open it, change symbol or interval, or press Refresh.
+    if (!marketOpen) return;
+    var ms = interval === "60m" || interval === "1d" ? SLOW_MS : FAST_MS;
     timer = setInterval(function () { if (!document.hidden) load(); }, ms);
   }
 
@@ -429,6 +433,7 @@ eleventyNavigation:
     if (s && s !== symbol) { symbol = s; renderTickers(); load(); }
   });
 
+  $("refresh").addEventListener("click", function () { load(); });
   $("optExt").addEventListener("change", function () { showExt = this.checked; load(); });
   $("optMA").addEventListener("change", function () {
     showMA = this.checked;
