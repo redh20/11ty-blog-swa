@@ -68,6 +68,7 @@ eleventyNavigation:
     <span class="price" id="price">–</span>
     <span class="chg" id="chg"></span>
   </div>
+  <div class="stats" id="when" aria-live="off"></div>
   <div class="stats" id="stats"></div>
   <div class="readout" id="readout"></div>
 
@@ -509,6 +510,32 @@ eleventyNavigation:
   });
   cv.addEventListener("pointerup", function () { drag = null; });
   cv.addEventListener("pointercancel", function () { drag = null; });
+
+  // Hover or touch a candle: the big number shows that bar instead of the latest price.
+  function showBar(e) {
+    if (!lastData || !charts.chart) return;
+    var els = charts.chart.getElementsAtEventForMode(e, "index", { intersect: false }, false);
+    if (!els.length) return;
+    var i = view.s + els[0].index, FB = lastData.candles, b = FB[i]; if (!b) return;
+    var prev = i > 0 ? FB[i - 1].c : (lastData.previousClose != null ? lastData.previousClose : b.o);
+    var ch = b.c - prev, pc = prev ? (ch / prev) * 100 : 0, sign = ch > 0 ? "+" : "";
+    $("price").textContent = "$" + fmt(b.c);
+    $("chg").textContent = sign + fmt(ch) + " (" + sign + fmt(pc) + "%)";
+    $("chg").className = "chg " + (ch >= 0 ? "up" : "down");
+    $("when").textContent = "Selected bar: " + tick(b.t) + " ET · O $" + fmt(b.o) + " H $" + fmt(b.h) + " L $" + fmt(b.l) + " C $" + fmt(b.c) + " · Vol " + fmt(b.v, 0) + " · change vs previous bar";
+    $("when").style.fontWeight = "600";
+  }
+  function showLatest() {
+    if (!lastData) return;
+    var d = lastData, sign = d.change > 0 ? "+" : "";
+    $("price").textContent = "$" + fmt(d.price);
+    $("chg").textContent = sign + fmt(d.change) + " (" + sign + fmt(d.changePercent) + "%)";
+    $("chg").className = "chg " + (d.change >= 0 ? "up" : "down");
+    $("when").textContent = ""; $("when").style.fontWeight = "";
+  }
+  cv.addEventListener("mousemove", function (e) { if (!drag) showBar(e); });
+  cv.addEventListener("pointerdown", showBar);
+  cv.addEventListener("mouseleave", showLatest);
 
   renderControls();
   load();
