@@ -34,6 +34,8 @@ eleventyNavigation:
   .box.vol { height: 7rem; }
   .box.ind { height: 8rem; }
   .row .hint { margin: 0 .4rem; }
+  .legend { display: flex; flex-wrap: wrap; gap: .2rem 1rem; font-size: .8rem; color: #333; margin: 0 0 .2rem; }
+  .legend i { display: inline-block; width: 1.4rem; height: 0; border-top: 3px solid; vertical-align: middle; margin-right: .3rem; }
   .hint { font-size: .8rem; color: #777; margin: .15rem 0 0; max-width: none; }
   .status { margin-top: .75rem; font-size: .85rem; color: #666; display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; }
   .status button { font: inherit; font-size: .85rem; padding: .15rem .6rem; border: 1px solid var(--gray); background: var(--white); color: var(--darkgray); border-radius: 4px; cursor: pointer; }
@@ -73,6 +75,7 @@ eleventyNavigation:
   <div class="readout" id="readout"></div>
 
   <div class="panel-title" id="priceTitle">Price</div>
+  <div class="legend" id="priceLegend"></div>
   <div class="box price"><canvas id="chart" role="img" aria-label="Price chart"></canvas></div>
   <p class="hint" id="hint" hidden></p>
 
@@ -357,6 +360,10 @@ eleventyNavigation:
     var sto = { k: sl(fsto.k), d: sl(fsto.d) }, at = sl(fat), ma50 = sl(fma50), ma200 = sl(fma200);
     var useCandles = st.candles && n <= MAX_CANDLES;
     var up = d.change == null || d.change >= 0, color = up ? "#0a7a3d" : "#b3261e";
+    var lg = $("priceLegend"); lg.textContent = "";
+    function key(txt, col, dash) { var sp = document.createElement("span"), i = document.createElement("i"); i.style.borderTopColor = col; if (dash) i.style.borderTopStyle = "dashed"; sp.appendChild(i); sp.appendChild(document.createTextNode(txt)); lg.appendChild(sp); }
+    if (st.ind.bb) { key("Bollinger upper/lower (20, 2)", "#3b6ea5"); key("20-bar average", "#3b6ea5", true); }
+    if (st.ind.ma) { key("SMA 50 (average of last 50 bars)", "#d98e04"); key("SMA 200 (average of last 200 bars)", "#8a2be2"); }
     $("zoomInfo").textContent = "Showing " + n + " of " + total + " bars";
 
     // panels
