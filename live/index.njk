@@ -1,0 +1,302 @@
+---
+layout: layouts/base.njk
+title: Live Stocks
+eleventyNavigation:
+  key: Live Stocks
+  order: 4
+---
+<style>
+  .live { max-width: 52rem; }
+  .live h2 { margin: 0 0 .25rem; }
+  .live .sub { margin: 0 0 1rem; color: #666; max-width: none; }
+  .tickers, .intervals { display: flex; flex-wrap: wrap; gap: .4rem; margin: 0 0 .75rem; align-items: center; }
+  .intervals .lbl { font-size: .85rem; color: #666; margin-right: .25rem; }
+  .tickers button, .intervals button {
+    font: inherit; padding: .3rem .7rem; border: 1px solid var(--gray);
+    background: var(--white); color: var(--darkgray); border-radius: 4px; cursor: pointer;
+  }
+  .tickers button[aria-pressed="true"], .intervals button[aria-pressed="true"] { background: var(--blue); border-color: var(--blue); color: var(--white); }
+  .tickers button:focus-visible, .intervals button:focus-visible, .tickers input:focus-visible { outline: 2px solid var(--red); outline-offset: 2px; }
+  .tickers form { display: flex; gap: .4rem; }
+  .tickers input { font: inherit; width: 6rem; padding: .3rem .5rem; border: 1px solid var(--gray); border-radius: 4px; text-transform: uppercase; }
+  .quote { display: flex; flex-wrap: wrap; align-items: baseline; gap: .25rem 1.25rem; margin-bottom: .5rem; }
+  .quote .price { font-size: 2.4rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .quote .chg { font-size: 1.1rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .up { color: #0a7a3d; } .down { color: #b3261e; }
+  .stats { display: flex; flex-wrap: wrap; gap: .25rem 1.5rem; color: #555; font-size: .9rem; margin-bottom: .5rem; font-variant-numeric: tabular-nums; }
+  .readout { display: flex; flex-wrap: wrap; gap: .25rem 1.5rem; font-size: .9rem; margin-bottom: 1rem; font-variant-numeric: tabular-nums; }
+  .readout strong { font-weight: 600; }
+  .panel-title { font-size: .8rem; color: #666; margin: .75rem 0 .15rem; }
+  .chartbox { position: relative; height: 20rem; }
+  .rsibox { position: relative; height: 9rem; }
+  .status { margin-top: .75rem; font-size: .85rem; color: #666; display: flex; align-items: center; gap: .5rem; }
+  .dot { width: .6rem; height: .6rem; border-radius: 50%; background: var(--gray); display: inline-block; }
+  .dot.live { background: #0a7a3d; }
+  .error { color: #b3261e; }
+  @media (prefers-reduced-motion: no-preference) { .dot.live { animation: pulse 2s infinite; } }
+  @keyframes pulse { 50% { opacity: .35; } }
+</style>
+
+<section class="live">
+  <h2 id="name">Live Stocks</h2>
+  <p class="sub" id="exchange">Quotes from Yahoo Finance, refreshed every 5 seconds while the market is open.</p>
+
+  <div class="tickers" id="tickers" role="group" aria-label="Ticker"></div>
+  <div class="intervals" id="intervals" role="group" aria-label="Candle interval"><span class="lbl">Interval</span></div>
+
+  <div class="quote">
+    <span class="price" id="price">–</span>
+    <span class="chg" id="chg"></span>
+  </div>
+  <div class="stats" id="stats"></div>
+  <div class="readout" id="readout"></div>
+
+  <div class="panel-title">Price with Bollinger bands (20, 2)</div>
+  <div class="chartbox"><canvas id="chart" role="img" aria-label="Price chart with Bollinger bands"></canvas></div>
+
+  <div class="panel-title">RSI (14)</div>
+  <div class="rsibox"><canvas id="rsi" role="img" aria-label="RSI chart"></canvas></div>
+
+  <div class="status"><span class="dot" id="dot"></span><span id="status">Loading…</span></div>
+</section>
+
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<script>
+(function () {
+  var WATCHLIST = ["NVDA", "AMZN", "GOOGL", "META", "MSFT", "AAPL", "TSLA", "MU", "AMD", "DELL"];
+  var INTERVALS = [["1m", "1m"], ["5m", "5m"], ["15m", "15m"], ["60m", "1h"]];
+  var REFRESH_MS = 5000;
+  var BB_N = 20, BB_K = 2, RSI_N = 14;
+  var symbol = (location.hash.slice(1) || "NVDA").toUpperCase();
+  var interval = "15m";
+  var priceChart, rsiChart, timer;
+
+  var $ = function (id) { return document.getElementById(id); };
+  var fmt = function (n, d) { return n == null ? "–" : n.toLocaleString("en-US", { minimumFractionDigits: d == null ? 2 : d, maximumFractionDigits: d == null ? 2 : d }); };
+
+  /* ---- indicators, computed from closes ---- */
+
+  function bollinger(c) {
+    var mid = [], up = [], lo = [];
+    for (var i = 0; i < c.length; i++) {
+      if (i < BB_N - 1) { mid.push(null); up.push(null); lo.push(null); continue; }
+      var sum = 0, k;
+      for (k = i - BB_N + 1; k <= i; k++) sum += c[k];
+      var m = sum / BB_N, v = 0;
+      for (k = i - BB_N + 1; k <= i; k++) v += (c[k] - m) * (c[k] - m);
+      var sd = Math.sqrt(v / BB_N);
+      mid.push(m); up.push(m + BB_K * sd); lo.push(m - BB_K * sd);
+    }
+    return { mid: mid, up: up, lo: lo };
+  }
+
+  // Wilder's RSI
+  function rsi(c) {
+    var out = [], gain = 0, loss = 0, i;
+    for (i = 0; i < c.length; i++) out.push(null);
+    if (c.length <= RSI_N) return out;
+    for (i = 1; i <= RSI_N; i++) {
+      var d = c[i] - c[i - 1];
+      if (d > 0) gain += d; else loss -= d;
+    }
+    var ag = gain / RSI_N, al = loss / RSI_N;
+    out[RSI_N] = al === 0 ? 100 : 100 - 100 / (1 + ag / al);
+    for (i = RSI_N + 1; i < c.length; i++) {
+      var dd = c[i] - c[i - 1];
+      ag = (ag * (RSI_N - 1) + (dd > 0 ? dd : 0)) / RSI_N;
+      al = (al * (RSI_N - 1) + (dd < 0 ? -dd : 0)) / RSI_N;
+      out[i] = al === 0 ? 100 : 100 - 100 / (1 + ag / al);
+    }
+    return out;
+  }
+
+  /* ---- controls ---- */
+
+  function renderTickers() {
+    var box = $("tickers");
+    box.textContent = "";
+    var list = WATCHLIST.indexOf(symbol) === -1 ? WATCHLIST.concat(symbol) : WATCHLIST;
+    list.forEach(function (s) {
+      var b = document.createElement("button");
+      b.type = "button";
+      b.textContent = s;
+      b.setAttribute("aria-pressed", String(s === symbol));
+      b.addEventListener("click", function () { select(s); });
+      box.appendChild(b);
+    });
+    var form = document.createElement("form");
+    var input = document.createElement("input");
+    input.id = "custom"; input.placeholder = "Symbol"; input.maxLength = 12;
+    input.setAttribute("aria-label", "Other symbol");
+    var go = document.createElement("button");
+    go.type = "submit"; go.textContent = "Add";
+    form.appendChild(input); form.appendChild(go);
+    form.addEventListener("submit", function (e) {
+      e.preventDefault();
+      var v = input.value.trim().toUpperCase();
+      if (v) select(v);
+    });
+    box.appendChild(form);
+  }
+
+  function renderIntervals() {
+    var box = $("intervals");
+    var lbl = box.querySelector(".lbl");
+    box.textContent = "";
+    box.appendChild(lbl);
+    INTERVALS.forEach(function (p) {
+      var b = document.createElement("button");
+      b.type = "button";
+      b.textContent = p[1];
+      b.setAttribute("aria-pressed", String(p[0] === interval));
+      b.addEventListener("click", function () { interval = p[0]; renderIntervals(); load(); });
+      box.appendChild(b);
+    });
+  }
+
+  function select(s) {
+    symbol = s;
+    location.hash = s;
+    renderTickers();
+    load();
+  }
+
+  function setStatus(text, live, isError) {
+    $("status").textContent = text;
+    $("status").className = isError ? "error" : "";
+    $("dot").className = "dot" + (live ? " live" : "");
+  }
+
+  /* ---- drawing ---- */
+
+  function labelFor(t, multiDay) {
+    var d = new Date(t * 1000);
+    var time = d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: "America/New_York" });
+    if (!multiDay) return time;
+    return d.toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "America/New_York" }) + " " + time;
+  }
+
+  function draw(d) {
+    var closes = d.candles.map(function (c) { return c.c; });
+    var multiDay = interval !== "1m";
+    var labels = d.candles.map(function (c) { return labelFor(c.t, multiDay); });
+    var bb = bollinger(closes), r = rsi(closes);
+    var up = d.change == null || d.change >= 0;
+    var color = up ? "#0a7a3d" : "#b3261e";
+    var BAND = "#3b6ea5";
+
+    if (!priceChart) {
+      priceChart = new Chart($("chart"), {
+        type: "line",
+        data: {
+          labels: labels,
+          datasets: [
+            { label: "Price", data: closes, borderColor: color, borderWidth: 1.8, pointRadius: 0, tension: 0.1, order: 1 },
+            { label: "Upper band", data: bb.up, borderColor: BAND, borderWidth: 1, pointRadius: 0, fill: "+1", backgroundColor: "rgba(59,110,165,0.08)", order: 3 },
+            { label: "Lower band", data: bb.lo, borderColor: BAND, borderWidth: 1, pointRadius: 0, order: 3 },
+            { label: "Middle (SMA 20)", data: bb.mid, borderColor: BAND, borderWidth: 1, borderDash: [4, 4], pointRadius: 0, order: 2 }
+          ]
+        },
+        options: {
+          responsive: true, maintainAspectRatio: false, animation: false,
+          interaction: { mode: "index", intersect: false },
+          plugins: { legend: { display: false }, tooltip: { callbacks: { label: function (c) { return c.dataset.label + ": $" + fmt(c.parsed.y); } } } },
+          scales: {
+            x: { ticks: { maxTicksLimit: 8, autoSkip: true }, grid: { display: false } },
+            y: { ticks: { callback: function (v) { return "$" + fmt(v); } } }
+          }
+        }
+      });
+      rsiChart = new Chart($("rsi"), {
+        type: "line",
+        data: {
+          labels: labels,
+          datasets: [
+            { label: "RSI", data: r, borderColor: "#6b4fa0", borderWidth: 1.6, pointRadius: 0, tension: 0.1 },
+            { label: "Overbought", data: labels.map(function () { return 70; }), borderColor: "#b3261e", borderWidth: 1, borderDash: [4, 4], pointRadius: 0 },
+            { label: "Oversold", data: labels.map(function () { return 30; }), borderColor: "#0a7a3d", borderWidth: 1, borderDash: [4, 4], pointRadius: 0 }
+          ]
+        },
+        options: {
+          responsive: true, maintainAspectRatio: false, animation: false,
+          interaction: { mode: "index", intersect: false },
+          plugins: { legend: { display: false }, tooltip: { filter: function (c) { return c.datasetIndex === 0; }, callbacks: { label: function (c) { return "RSI: " + fmt(c.parsed.y, 1); } } } },
+          scales: {
+            x: { ticks: { maxTicksLimit: 8, autoSkip: true }, grid: { display: false } },
+            y: { min: 0, max: 100, ticks: { stepSize: 10, callback: function (v) { return (v === 30 || v === 70 || v === 0 || v === 100) ? v : ""; } } }
+          }
+        }
+      });
+    } else {
+      var set = function (ch, arr) { ch.data.labels = labels; arr.forEach(function (a, i) { ch.data.datasets[i].data = a; }); ch.update("none"); };
+      priceChart.data.datasets[0].borderColor = color;
+      set(priceChart, [closes, bb.up, bb.lo, bb.mid]);
+      var flat = function (v) { return labels.map(function () { return v; }); };
+      set(rsiChart, [r, flat(70), flat(30)]);
+    }
+
+    // Readout for the latest bar
+    var i = closes.length - 1, last = closes[i];
+    var u = bb.up[i], l = bb.lo[i], rv = r[i];
+    var box = $("readout");
+    box.textContent = "";
+    function item(label, value, note) {
+      var s = document.createElement("span");
+      var b = document.createElement("strong");
+      b.textContent = value;
+      s.appendChild(document.createTextNode(label + " "));
+      s.appendChild(b);
+      if (note) s.appendChild(document.createTextNode(" " + note));
+      box.appendChild(s);
+    }
+    if (rv != null) item("RSI", fmt(rv, 1), rv < 30 ? "(oversold)" : rv > 70 ? "(overbought)" : "");
+    if (u != null) {
+      var pctB = (last - l) / (u - l);
+      item("%B", fmt(pctB, 2), pctB < 0 ? "(below lower band)" : pctB > 1 ? "(above upper band)" : "");
+      item("Band width", fmt(((u - l) / bb.mid[i]) * 100, 1) + "%");
+      item("Bands", "$" + fmt(l) + " – $" + fmt(u));
+    }
+  }
+
+  function render(d) {
+    $("name").textContent = d.name + " (" + d.symbol + ")";
+    $("exchange").textContent = d.exchange + " · " + d.currency + " · Times in New York";
+    $("price").textContent = "$" + fmt(d.price);
+    var sign = d.change > 0 ? "+" : "";
+    $("chg").textContent = sign + fmt(d.change) + " (" + sign + fmt(d.changePercent) + "%)";
+    $("chg").className = "chg " + (d.change >= 0 ? "up" : "down");
+    $("stats").textContent = "";
+    [["Prev close", "$" + fmt(d.previousClose)], ["Day high", "$" + fmt(d.dayHigh)], ["Day low", "$" + fmt(d.dayLow)], ["Volume", fmt(d.volume, 0)]].forEach(function (p) {
+      var s = document.createElement("span"); s.textContent = p[0] + " " + p[1]; $("stats").appendChild(s);
+    });
+    draw(d);
+
+    var ageSec = Math.floor(Date.now() / 1000) - d.marketTime;
+    var open = ageSec < 180;
+    var when = new Date(d.marketTime * 1000).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit", second: "2-digit", timeZone: "America/New_York" });
+    setStatus(open ? "Live · last trade " + when + " ET" : "Market closed · last price " + when + " ET", open, false);
+  }
+
+  function load() {
+    fetch("/api/quote?symbol=" + encodeURIComponent(symbol) + "&interval=" + encodeURIComponent(interval))
+      .then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j.error || "Request failed"); return j; }); })
+      .then(render)
+      .catch(function (e) { setStatus(e.message + " Retrying…", false, true); });
+  }
+
+  function start() {
+    clearInterval(timer);
+    timer = setInterval(function () { if (!document.hidden) load(); }, REFRESH_MS);
+  }
+
+  window.addEventListener("hashchange", function () {
+    var s = location.hash.slice(1).toUpperCase();
+    if (s && s !== symbol) { symbol = s; renderTickers(); load(); }
+  });
+
+  renderTickers();
+  renderIntervals();
+  load();
+  start();
+})();
+</script>
