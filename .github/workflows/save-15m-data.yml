@@ -21,7 +21,7 @@ jobs:
         with:
           node-version: 20
       - name: Fetch and merge the latest 15-minute bars
-        run: node scripts/save-15m.js 5d
+        run: node scripts/save-15m.js 5d || echo "SAVE_FAILED=1" >> "$GITHUB_ENV"
       - name: Commit to main
         run: |
           git config user.name "15-minute saver"
@@ -40,3 +40,13 @@ jobs:
           if git diff --cached --quiet; then echo "Site branch already current"; exit 0; fi
           git commit -m "Save 15-minute data $(date -u +%F)"
           git push origin "HEAD:$B"
+      - name: Alert if anything went wrong
+        if: failure() || env.SAVE_FAILED == '1'
+        env:
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+        run: |
+          echo "::error::The 15-minute saver had a problem. See the log above."
+          if [ -n "$NTFY_TOPIC" ]; then
+            curl -fsS -H "Title: 15-minute saver" -H "Priority: high" -d "The daily 15-minute data save failed or was incomplete. Check the Actions tab on GitHub." "https://ntfy.sh/$NTFY_TOPIC" || true
+          fi
+          exit 1

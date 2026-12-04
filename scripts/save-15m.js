@@ -53,5 +53,5 @@ function bars(json) {
       console.log(s, "saved", merged.length, "bars (+" + (merged.length - old.length) + ")");
     } catch (e) { failed++; console.error(s, "FAILED", e.message); }
   }
-  if (failed > SYMBOLS.length / 2) process.exit(1);
+  if (failed) process.exit(2); // the workflow still saves what worked, then sends an alert
 })();
