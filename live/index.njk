@@ -113,7 +113,7 @@ eleventyNavigation:
   var FRAMES = {
     "1m":  { label: "1m",  def: "1d",  ranges: [["1d", "1D"], ["5d", "5D"]] },
     "5m":  { label: "5m",  def: "5d",  ranges: [["1d", "1D"], ["5d", "5D"], ["1mo", "1M"], ["60d", "2M"]] },
-    "15m": { label: "15m", def: "1mo", ranges: [["1d", "1D"], ["5d", "5D"], ["1mo", "1M"], ["60d", "2M"]] },
+    "15m": { label: "15m", def: "1mo", ranges: [["1d", "1D"], ["5d", "5D"], ["1mo", "1M"], ["60d", "2M"], ["saved", "All saved"]] },
     "60m": { label: "1h",  def: "2y",  ranges: [["1mo", "1M"], ["3mo", "3M"], ["6mo", "6M"], ["1y", "1Y"], ["2y", "2Y"]] },
     "1d":  { label: "1D",  def: "5y",  ranges: [["1y", "1Y"], ["5y", "5Y"], ["10y", "10Y"]] }
   };
@@ -269,6 +269,24 @@ eleventyNavigation:
     }
   };
 
+  // Label each average at the right edge of the chart so you can tell which is which.
+  var endLabels = {
+    id: "endLabels",
+    afterDatasetsDraw: function (chart) {
+      var area = chart.chartArea, ctx = chart.ctx, ds = chart.data.datasets;
+      [[6, "SMA 50", "#e07b00"], [7, "SMA 200", "#7a1fd1"]].forEach(function (p) {
+        var d = ds[p[0]]; if (!d || d.hidden) return;
+        var i = d.data.length - 1; while (i >= 0 && d.data[i] == null) i--;
+        if (i < 0) return;
+        var y = chart.scales.y.getPixelForValue(d.data[i]); if (y < area.top || y > area.bottom) return;
+        var text = p[1] + " $" + fmt(d.data[i]);
+        ctx.save(); ctx.font = "600 11px sans-serif"; var w = ctx.measureText(text).width + 8;
+        ctx.fillStyle = p[2]; ctx.fillRect(area.right - w - 2, y - 17, w, 16);
+        ctx.fillStyle = "#fff"; ctx.textBaseline = "middle"; ctx.fillText(text, area.right - w + 2, y - 9); ctx.restore();
+      });
+    }
+  };
+
   /* ---------------- controls ---------------- */
 
   function button(parent, text, pressed, onClick) {
@@ -363,7 +381,8 @@ eleventyNavigation:
     var lg = $("priceLegend"); lg.textContent = "";
     function key(txt, col, dash) { var sp = document.createElement("span"), i = document.createElement("i"); i.style.borderTopColor = col; if (dash) i.style.borderTopStyle = "dashed"; sp.appendChild(i); sp.appendChild(document.createTextNode(txt)); lg.appendChild(sp); }
     if (st.ind.bb) { key("Bollinger upper/lower (20, 2)", "#3b6ea5"); key("20-bar average", "#3b6ea5", true); }
-    if (st.ind.ma) { key("SMA 50 (average of last 50 bars)", "#d98e04"); key("SMA 200 (average of last 200 bars)", "#8a2be2"); }
+    if (st.ind.ma) { key("SMA 50 = orange (average of last 50 bars)", "#e07b00"); key("SMA 200 = purple (average of last 200 bars)", "#7a1fd1");
+      if (total < 200) { var nt = document.createElement("span"); nt.textContent = total < 50 ? "Not enough bars in this range for SMA 50 or 200. Pick a longer time range." : "SMA 200 needs 200 bars; this range only has " + total + ", so it starts partway across."; nt.style.color = "#b3261e"; lg.appendChild(nt); } }
     $("zoomInfo").textContent = "Showing " + n + " of " + total + " bars";
 
     // panels
@@ -376,7 +395,7 @@ eleventyNavigation:
 
     // price chart: datasets 0 close, 1 high, 2 low (scale only), then bands and averages
     var price = make("chart", {
-      type: "line", plugins: [candlePlugin],
+      type: "line", plugins: [candlePlugin, endLabels],
       data: { labels: labels, datasets: [
         line("Close", closes, color, 1.8),
         { label: "High", data: [], borderColor: "transparent", borderWidth: 0, pointRadius: 0 },
@@ -384,12 +403,16 @@ eleventyNavigation:
         { label: "Upper band", data: [], borderColor: "#3b6ea5", borderWidth: 1, pointRadius: 0, fill: "+1", backgroundColor: "rgba(59,110,165,0.08)" },
         line("Lower band", [], "#3b6ea5", 1),
         line("SMA 20", [], "#3b6ea5", 1, [4, 4]),
-        line("SMA 50", [], "#d98e04", 1.4),
-        line("SMA 200", [], "#8a2be2", 1.4)
+        line("SMA 50", [], "#e07b00", 2.2),
+        line("SMA 200", [], "#7a1fd1", 2.2)
       ] },
       options: baseOptions({ plugins: { legend: { display: false }, candles: { on: false, bars: [] },
         tooltip: { filter: function (c) { return c.datasetIndex === 0; }, callbacks: {
-          label: function (c) { var b = B[c.dataIndex]; return b ? ["Open $" + fmt(b.o), "High $" + fmt(b.h), "Low $" + fmt(b.l), "Close $" + fmt(b.c)] : ""; } } } },
+          label: function (c) { var b = B[c.dataIndex]; if (!b) return "";
+            var t = ["Open $" + fmt(b.o), "High $" + fmt(b.h), "Low $" + fmt(b.l), "Close $" + fmt(b.c)], D = c.chart.data.datasets;
+            if (!D[6].hidden && D[6].data[c.dataIndex] != null) t.push("SMA 50 $" + fmt(D[6].data[c.dataIndex]));
+            if (!D[7].hidden && D[7].data[c.dataIndex] != null) t.push("SMA 200 $" + fmt(D[7].data[c.dataIndex]));
+            return t; } } } },
         scales: { x: { ticks: { maxTicksLimit: 8, autoSkip: true, maxRotation: 0 }, grid: { display: false } }, y: { ticks: { callback: function (v) { return "$" + fmt(v); } } } } })
     });
     var ds = price.data.datasets;
@@ -453,7 +476,11 @@ eleventyNavigation:
     if (st.ind.macd && mc.hist[i] != null) item("MACD", fmt(mc.line[i], 2), mc.hist[i] >= 0 ? "(above signal)" : "(below signal)");
     if (st.ind.stoch && sto.k[i] != null) item("Stoch %K", fmt(sto.k[i], 1), sto.k[i] < 20 ? "(oversold)" : sto.k[i] > 80 ? "(overbought)" : "");
     if (st.ind.atr && at[i] != null) item("ATR", "$" + fmt(at[i], 2), "(" + fmt((at[i] / last) * 100, 2) + "% of price)");
-    if (st.ind.ma && ma50[i] != null && ma200[i] != null) item("SMA 50 vs 200", ma50[i] > ma200[i] ? "50 above 200" : "50 below 200");
+    if (st.ind.ma) {
+      if (ma50[i] != null) item("SMA 50 (orange)", "$" + fmt(ma50[i]), last >= ma50[i] ? "(price above)" : "(price below)");
+      if (ma200[i] != null) item("SMA 200 (purple)", "$" + fmt(ma200[i]), last >= ma200[i] ? "(price above)" : "(price below)");
+      if (ma50[i] != null && ma200[i] != null) item("Trend", ma50[i] > ma200[i] ? "50 above 200" : "50 below 200");
+    }
     if (st.ind.bb && bb.up[i] != null) {
       var pb = (last - bb.lo[i]) / (bb.up[i] - bb.lo[i]);
       item("%B", fmt(pb, 2), pb < 0 ? "(below lower band)" : pb > 1 ? "(above upper band)" : "");
@@ -483,8 +510,23 @@ eleventyNavigation:
 
   function load() {
     setStatus("Loading…", false, false);
-    fetch("/api/quote?symbol=" + encodeURIComponent(st.symbol) + "&interval=" + encodeURIComponent(st.interval) + "&range=" + encodeURIComponent(st.range) + (st.ext ? "&ext=1" : ""))
-      .then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j.error || "Request failed"); return j; }); })
+    var saved = st.range === "saved";
+    var apiRange = saved ? "60d" : st.range;
+    var main = fetch("/api/quote?symbol=" + encodeURIComponent(st.symbol) + "&interval=" + encodeURIComponent(st.interval) + "&range=" + encodeURIComponent(apiRange) + (st.ext && !saved ? "&ext=1" : ""))
+      .then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j.error || "Request failed"); return j; }); });
+    var extra = saved
+      ? fetch("/saved/15m/" + encodeURIComponent(st.symbol) + ".json").then(function (r) { return r.ok ? r.json() : []; }).catch(function () { return []; })
+      : Promise.resolve([]);
+    Promise.all([main, extra])
+      .then(function (res) {
+        var d = res[0], old = res[1];
+        if (saved && old.length && d.candles.length) { // saved history first, then fresh bars (fresh wins on overlap)
+          var firstLive = d.candles[0].t;
+          var older = old.filter(function (b) { return b[0] < firstLive; }).map(function (b) { return { t: b[0], o: b[1], h: b[2], l: b[3], c: b[4], v: b[5] }; });
+          d.candles = older.concat(d.candles);
+        }
+        return d;
+      })
       .then(render)
       .catch(function (e) { setStatus(e.message + " Press Refresh to retry.", false, true); });
   }
