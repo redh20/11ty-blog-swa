@@ -34,6 +34,8 @@ eleventyNavigation:
   .box.vol { height: 7rem; }
   .box.ind { height: 8rem; }
   .row .hint { margin: 0 .4rem; }
+  .ewrules { font-size: .85rem; margin: 0 0 .6rem 0; line-height: 1.5; }
+  .ewrules .ok { color: #0a7a3d; } .ewrules .bad { color: #b3261e; font-weight: 600; } .ewrules .note { color: #555; }
   .legend { display: flex; flex-wrap: wrap; gap: .2rem 1rem; font-size: .8rem; color: #333; margin: 0 0 .2rem; }
   .legend i { display: inline-block; width: 1.4rem; height: 0; border-top: 3px solid; vertical-align: middle; margin-right: .3rem; }
   .hint { font-size: .8rem; color: #777; margin: .15rem 0 0; max-width: none; }
@@ -62,8 +64,23 @@ eleventyNavigation:
   <div class="row"><span class="lbl">Indicators</span>
     <div class="checks" id="indicators"></div>
   </div>
+  <div id="ewbox" hidden>
+    <div class="row"><span class="lbl">Elliott</span>
+      <button type="button" id="ewFine">Fine swings</button><button type="button" id="ewMed">Medium</button><button type="button" id="ewCoarse">Coarse</button>
+      <button type="button" id="ewLabel" aria-pressed="false">Label waves</button>
+      <button type="button" id="ewUndo">Undo</button><button type="button" id="ewClear">Clear labels</button>
+      <span class="hint" id="ewNext"></span>
+    </div>
+    <div class="ewrules" id="ewRules"></div>
+  </div>
   <div class="row"><span class="lbl">Data</span>
     <div class="checks"><label><input type="checkbox" id="optExt"> Include pre-market and after-hours</label></div>
+  </div>
+
+  <div class="row"><span class="lbl">Export</span>
+    <button type="button" id="csvAll">Download CSV (all loaded bars)</button>
+    <button type="button" id="csvView">Download CSV (zoomed view)</button>
+    <span class="hint">Opens in Excel or Google Sheets, with the indicator values included.</span>
   </div>
 
   <div class="quote">
@@ -120,23 +137,27 @@ eleventyNavigation:
   var ORDER = ["1m", "5m", "15m", "60m", "1d"];
   var INDS = [
     ["bb", "Bollinger bands"], ["ma", "SMA 50 / 200"], ["vol", "Volume"], ["rsi", "RSI"],
-    ["macd", "MACD"], ["stoch", "Stochastic"], ["atr", "ATR"]
+    ["macd", "MACD"], ["stoch", "Stochastic"], ["atr", "ATR"], ["ew", "Elliott / swings"]
   ];
+  var WAVE_SEQ = ["1", "2", "3", "4", "5", "A", "B", "C"];
   var MAX_CANDLES = 700; // beyond this, bars are thinner than a pixel, so the line view reads better
 
   var st = { symbol: (location.hash.slice(1) || "NVDA").toUpperCase(), interval: "15m", range: "1mo", candles: true, ext: false,
-             ind: { bb: true, ma: false, vol: true, rsi: true, macd: false, stoch: false, atr: false } };
+             ew: { k: 3.5, label: false },
+             ind: { bb: true, ma: false, vol: true, rsi: true, macd: false, stoch: false, atr: false, ew: false } };
   try {
     var saved = JSON.parse(localStorage.getItem("liveStocksPrefs") || "null");
     if (saved) {
       if (FRAMES[saved.interval]) { st.interval = saved.interval; st.range = saved.range; }
       if (typeof saved.candles === "boolean") st.candles = saved.candles;
       if (typeof saved.ext === "boolean") st.ext = saved.ext;
+      if (saved.ewK === 2 || saved.ewK === 3.5 || saved.ewK === 5) st.ew.k = saved.ewK;
       if (saved.ind) INDS.forEach(function (p) { if (typeof saved.ind[p[0]] === "boolean") st.ind[p[0]] = saved.ind[p[0]]; });
     }
   } catch (e) {}
   if (!FRAMES[st.interval] || !FRAMES[st.interval].ranges.some(function (r) { return r[0] === st.range; })) st.range = FRAMES[st.interval].def;
 
+  var lastPiv = [];
   var charts = {}, lastData = null, view = { s: null, e: null };
   function defaultView(total) { view.e = total; view.s = total > MAX_CANDLES ? total - 250 : 0; }
   function zoom(factor, center) { // factor < 1 zooms in
@@ -152,7 +173,7 @@ eleventyNavigation:
   }
   var $ = function (id) { return document.getElementById(id); };
   var fmt = function (n, d) { return n == null || isNaN(n) ? "–" : n.toLocaleString("en-US", { minimumFractionDigits: d == null ? 2 : d, maximumFractionDigits: d == null ? 2 : d }); };
-  function persist() { try { localStorage.setItem("liveStocksPrefs", JSON.stringify({ interval: st.interval, range: st.range, candles: st.candles, ext: st.ext, ind: st.ind })); } catch (e) {} }
+  function persist() { try { localStorage.setItem("liveStocksPrefs", JSON.stringify({ interval: st.interval, range: st.range, candles: st.candles, ext: st.ext, ewK: st.ew.k, ind: st.ind })); } catch (e) {} }
 
   /* ---------------- indicators (all calculated here from the bars) ---------------- */
 
@@ -243,6 +264,96 @@ eleventyNavigation:
     return out;
   }
 
+  /* ---------------- Elliott helpers ---------------- */
+
+  // Swing points: a swing is confirmed once price reverses by k times the typical bar range (ATR).
+  function zigzag(B, at, k) {
+    var piv = [], n = B.length;
+    if (n < 3) return piv;
+    function thr(i) { var a = at[i] != null ? at[i] : B[i].h - B[i].l; return Math.max(a * k, B[i].c * 0.002); }
+    var dir = 0, hi = 0, lo = 0, ext = 0, i;
+    for (i = 1; i < n; i++) {
+      if (dir === 0) {
+        if (B[i].h > B[hi].h) hi = i;
+        if (B[i].l < B[lo].l) lo = i;
+        if (B[hi].h - B[i].l >= thr(i)) { piv.push({ i: hi, p: B[hi].h, hi: true }); dir = -1; ext = i; }
+        else if (B[i].h - B[lo].l >= thr(i)) { piv.push({ i: lo, p: B[lo].l, hi: false }); dir = 1; ext = i; }
+      } else if (dir === 1) {
+        if (B[i].h > B[ext].h) ext = i;
+        else if (B[ext].h - B[i].l >= thr(i)) { piv.push({ i: ext, p: B[ext].h, hi: true }); dir = -1; ext = i; }
+      } else {
+        if (B[i].l < B[ext].l) ext = i;
+        else if (B[i].h - B[ext].l >= thr(i)) { piv.push({ i: ext, p: B[ext].l, hi: false }); dir = 1; ext = i; }
+      }
+    }
+    if (dir === 1) piv.push({ i: ext, p: B[ext].h, hi: true });
+    else if (dir === -1) piv.push({ i: ext, p: B[ext].l, hi: false });
+    piv.forEach(function (q) { q.t = B[q.i].t; });
+    return piv;
+  }
+  function wkey() { return st.symbol + "|" + st.interval; }
+  function readWaves() { try { return JSON.parse(localStorage.getItem("liveStocksWaves") || "{}") || {}; } catch (e) { return {}; } }
+  function getWaves() { return readWaves()[wkey()] || {}; }
+  function setWaves(w) { try { var all = readWaves(); if (Object.keys(w).length) all[wkey()] = w; else delete all[wkey()]; localStorage.setItem("liveStocksWaves", JSON.stringify(all)); } catch (e) {} }
+  function nextLabel(w) {
+    var used = {}; Object.keys(w).forEach(function (t) { used[w[t]] = true; });
+    for (var i = 0; i < WAVE_SEQ.length; i++) if (!used[WAVE_SEQ[i]]) return WAVE_SEQ[i];
+    return null;
+  }
+
+  // Checks the three standard Elliott rules on whatever numbered swings you have labelled.
+  function checkWaves(piv, w) {
+    var out = [], by = {}, idx = {};
+    piv.forEach(function (q, j) { if (w[q.t]) { by[w[q.t]] = q; idx[w[q.t]] = j; } });
+    if (!by["1"]) { out.push(["note", "Click \u201CLabel waves\u201D, then click swing points in order: 1, 2, 3, 4, 5, then A, B, C."]); return out; }
+    var j1 = idx["1"], P0 = j1 > 0 ? piv[j1 - 1] : null, P = {};
+    for (var n = 1; n <= 5; n++) if (by[String(n)]) P[n] = by[String(n)];
+    var seq = ["1", "2", "3", "4", "5"].filter(function (l) { return by[l]; });
+    for (var q = 1; q < seq.length; q++) if (idx[seq[q]] !== idx[seq[q - 1]] + 1) { out.push(["bad", "Labels " + seq[q - 1] + " and " + seq[q] + " are not on neighbouring swings. Waves should sit on consecutive swing points."]); break; }
+    if (!P0) { out.push(["note", "Wave 1 starts at the very first swing, so some rules can't be checked. Zoom out or load a longer range."]); return out; }
+    var up = P[1].p > P0.p, len = function (a, b) { return Math.abs(a.p - b.p); };
+    var w1 = len(P[1], P0), pct = function (x) { return (x * 100).toFixed(0) + "%"; };
+    if (P[2]) {
+      var broke = up ? P[2].p <= P0.p : P[2].p >= P0.p;
+      out.push([broke ? "bad" : "ok", (broke ? "Rule broken: " : "OK: ") + "wave 2 " + (broke ? "went past" : "stays inside") + " the start of wave 1 (it retraced " + pct(len(P[2], P[1]) / w1) + " of wave 1)."]);
+    }
+    if (P[3] && P[2]) out.push(["note", "Wave 3 is " + (len(P[3], P[2]) / w1).toFixed(2) + "x the length of wave 1."]);
+    if (P[4]) {
+      var ov = up ? P[4].p <= P[1].p : P[4].p >= P[1].p;
+      out.push([ov ? "bad" : "ok", (ov ? "Rule broken: " : "OK: ") + "wave 4 " + (ov ? "overlaps" : "stays clear of") + " the price territory of wave 1" + (P[3] ? " (it retraced " + pct(len(P[4], P[3]) / len(P[3], P[2])) + " of wave 3)." : ".")]);
+    }
+    if (P[5] && P[4] && P[3] && P[2]) {
+      var l3 = len(P[3], P[2]), l5 = len(P[5], P[4]), short = l3 < w1 && l3 < l5;
+      out.push([short ? "bad" : "ok", (short ? "Rule broken: " : "OK: ") + "wave 3 " + (short ? "is the shortest" : "is not the shortest") + " of waves 1, 3 and 5."]);
+    }
+    return out;
+  }
+
+  /* ---------------- CSV export ---------------- */
+  var lastInd = null;
+  function etStamp(t) {
+    var f = new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+    var out = f.format(new Date(t * 1000)).replace(",", "");
+    return st.interval === "1d" ? out.slice(0, 10) : out;
+  }
+  function downloadCsv(all) {
+    if (!lastData || !lastInd) return;
+    var B = lastData.candles, I = lastInd, S = all ? 0 : view.s, E = all ? B.length : view.e;
+    var head = ["Time (New York)", "Unix time", "Open", "High", "Low", "Close", "Volume", "Bollinger upper", "Bollinger middle", "Bollinger lower", "SMA 50", "SMA 200", "RSI 14", "MACD", "MACD signal", "MACD histogram", "Stoch %K", "Stoch %D", "ATR 14"];
+    var cell = function (v) { return v == null || isNaN(v) ? "" : String(Math.round(v * 10000) / 10000); };
+    var rows = [head.join(",")];
+    for (var i = S; i < E; i++) {
+      var b = B[i];
+      rows.push([etStamp(b.t), b.t, b.o, b.h, b.l, b.c, b.v].concat([I.bb.up[i], I.bb.mid[i], I.bb.lo[i], I.ma50[i], I.ma200[i], I.r[i], I.mc.line[i], I.mc.sig[i], I.mc.hist[i], I.sto.k[i], I.sto.d[i], I.at[i]].map(cell)).join(","));
+    }
+    var blob = new Blob([rows.join("\n") + "\n"], { type: "text/csv;charset=utf-8" });
+    var a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = st.symbol + "_" + st.interval + "_" + st.range + (all ? "" : "_zoomed") + ".csv";
+    document.body.appendChild(a); a.click(); document.body.removeChild(a);
+    setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
+  }
+
   /* ---------------- candlestick drawing ---------------- */
 
   var candlePlugin = {
@@ -264,6 +375,34 @@ eleventyNavigation:
         ctx.beginPath(); ctx.moveTo(px, y.getPixelForValue(b.h)); ctx.lineTo(px, y.getPixelForValue(b.l)); ctx.stroke();
         var yo = y.getPixelForValue(b.o), yc = y.getPixelForValue(b.c);
         ctx.fillRect(px - w / 2, Math.min(yo, yc), w, Math.max(1, Math.abs(yo - yc)));
+      }
+      ctx.restore();
+    }
+  };
+
+  // Wave labels and Fibonacci levels of the latest swing.
+  var ewPlugin = {
+    id: "elliott",
+    afterDatasetsDraw: function (chart, args, o) {
+      if (!o || !o.on || !o.piv) return;
+      var x = chart.scales.x, y = chart.scales.y, area = chart.chartArea, ctx = chart.ctx, piv = o.piv, k;
+      ctx.save();
+      ctx.beginPath(); ctx.rect(area.left, area.top - 14, area.right - area.left, area.bottom - area.top + 28); ctx.clip();
+      if (piv.length >= 2) { // Fibonacci retracements of the most recent swing
+        var a = piv[piv.length - 2], b = piv[piv.length - 1], x0 = x.getPixelForValue(b.x);
+        [[0.382, "38.2%"], [0.5, "50%"], [0.618, "61.8%"]].forEach(function (f) {
+          var price = b.p - (b.p - a.p) * f[0], py = y.getPixelForValue(price);
+          if (py < area.top || py > area.bottom) return;
+          ctx.strokeStyle = "rgba(107,79,160,0.55)"; ctx.setLineDash([3, 4]); ctx.lineWidth = 1;
+          ctx.beginPath(); ctx.moveTo(Math.max(area.left, x0), py); ctx.lineTo(area.right, py); ctx.stroke(); ctx.setLineDash([]);
+          ctx.fillStyle = "#6b4fa0"; ctx.font = "11px sans-serif"; ctx.textBaseline = "bottom"; ctx.fillText("Fib " + f[1] + " $" + fmt(price), Math.max(area.left, x0) + 4, py - 2);
+        });
+      }
+      for (k = 0; k < piv.length; k++) {
+        var q = piv[k], lab = o.labels[q.t]; if (!lab) continue;
+        var px = x.getPixelForValue(q.x), py2 = y.getPixelForValue(q.p), cy = q.hi ? py2 - 16 : py2 + 16;
+        ctx.fillStyle = "#6b4fa0"; ctx.beginPath(); ctx.arc(px, cy, 10, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = "#fff"; ctx.font = "bold 12px sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText(lab, px, cy + 0.5);
       }
       ctx.restore();
     }
@@ -371,6 +510,7 @@ eleventyNavigation:
     if (view.e == null || view.e > total) view.e = total;
     if (view.s == null || view.s < 0) view.s = 0;
     if (view.e - view.s < 20) view.s = Math.max(0, view.e - 20);
+    lastInd = { bb: fbb, r: fr, mc: fmc, sto: fsto, at: fat, ma50: fma50, ma200: fma200 };
     var S = view.s, E = view.e, sl = function (a) { return a.slice(S, E); };
     var B = sl(FB), n = B.length;
     var closes = sl(fc), labels = B.map(function (b) { return tick(b.t); });
@@ -395,7 +535,7 @@ eleventyNavigation:
 
     // price chart: datasets 0 close, 1 high, 2 low (scale only), then bands and averages
     var price = make("chart", {
-      type: "line", plugins: [candlePlugin, endLabels],
+      type: "line", plugins: [candlePlugin, endLabels, ewPlugin],
       data: { labels: labels, datasets: [
         line("Close", closes, color, 1.8),
         { label: "High", data: [], borderColor: "transparent", borderWidth: 0, pointRadius: 0 },
@@ -404,9 +544,10 @@ eleventyNavigation:
         line("Lower band", [], "#3b6ea5", 1),
         line("SMA 20", [], "#3b6ea5", 1, [4, 4]),
         line("SMA 50", [], "#e07b00", 2.2),
-        line("SMA 200", [], "#7a1fd1", 2.2)
+        line("SMA 200", [], "#7a1fd1", 2.2),
+        { label: "Swings", data: [], borderColor: "#444", borderWidth: 1.5, pointRadius: 3, pointBackgroundColor: "#444", spanGaps: true, hidden: true }
       ] },
-      options: baseOptions({ plugins: { legend: { display: false }, candles: { on: false, bars: [] },
+      options: baseOptions({ plugins: { legend: { display: false }, candles: { on: false, bars: [] }, elliott: { on: false, piv: [], labels: {} },
         tooltip: { filter: function (c) { return c.datasetIndex === 0; }, callbacks: {
           label: function (c) { var b = B[c.dataIndex]; if (!b) return "";
             var t = ["Open $" + fmt(b.o), "High $" + fmt(b.h), "Low $" + fmt(b.l), "Close $" + fmt(b.c)], D = c.chart.data.datasets;
@@ -421,6 +562,13 @@ eleventyNavigation:
     ds[2].data = B.map(function (b) { return b.l; });
     [3, 4, 5].forEach(function (i) { ds[i].hidden = !st.ind.bb; });
     [6, 7].forEach(function (i) { ds[i].hidden = !st.ind.ma; });
+    // Elliott swings: found on the full history, shown for the zoomed window
+    var allPiv = st.ind.ew ? zigzag(FB, fat, st.ew.k) : [], waves = getWaves(), visPiv = [], sw = B.map(function () { return null; });
+    allPiv.forEach(function (q) { if (q.i >= S && q.i < E) { visPiv.push({ x: q.i - S, p: q.p, hi: q.hi, t: q.t }); sw[q.i - S] = q.p; } });
+    ds[8].hidden = !st.ind.ew; ds[8].data = sw;
+    price.options.plugins.elliott.on = st.ind.ew; price.options.plugins.elliott.piv = visPiv; price.options.plugins.elliott.labels = waves;
+    lastPiv = visPiv;
+    updateEw(allPiv, waves);
     ds[3].data = bb.up; ds[4].data = bb.lo; ds[5].data = bb.mid; ds[6].data = ma50; ds[7].data = ma200;
     ds[0].data = closes;
     price.options.plugins.candles.on = useCandles; price.options.plugins.candles.bars = B;
@@ -544,6 +692,44 @@ eleventyNavigation:
   $("zright").addEventListener("click", function () { if (lastData) pan(Math.round((view.e - view.s) / 3)); });
   $("zall").addEventListener("click", function () { if (lastData) { view.s = 0; view.e = lastData.candles.length; draw(lastData); } });
   $("zreset").addEventListener("click", function () { if (lastData) { defaultView(lastData.candles.length); draw(lastData); } });
+  function updateEw(allPiv, waves) {
+    $("ewbox").hidden = !st.ind.ew;
+    if (!st.ind.ew) return;
+    [["ewFine", 2], ["ewMed", 3.5], ["ewCoarse", 5]].forEach(function (p) { $(p[0]).setAttribute("aria-pressed", String(st.ew.k === p[1])); });
+    $("ewLabel").setAttribute("aria-pressed", String(st.ew.label));
+    var nl = nextLabel(waves);
+    $("ewNext").textContent = st.ew.label ? (nl ? "Click a swing point to mark it as wave " + nl + ". Click a marked one to remove it." : "All labels used. Click a marked point to remove it.") : "Labels are saved in this browser only.";
+    var box = $("ewRules"); box.textContent = "";
+    checkWaves(allPiv, waves).forEach(function (r) { var d = document.createElement("div"); d.className = r[0]; d.textContent = r[1]; box.appendChild(d); });
+  }
+  function redraw() { if (lastData) draw(lastData); }
+  $("ewFine").addEventListener("click", function () { st.ew.k = 2; persist(); redraw(); });
+  $("ewMed").addEventListener("click", function () { st.ew.k = 3.5; persist(); redraw(); });
+  $("ewCoarse").addEventListener("click", function () { st.ew.k = 5; persist(); redraw(); });
+  $("ewLabel").addEventListener("click", function () { st.ew.label = !st.ew.label; $("chart").style.cursor = st.ew.label ? "crosshair" : ""; redraw(); });
+  $("ewUndo").addEventListener("click", function () {
+    var w = getWaves(), best = -1, bt = null;
+    Object.keys(w).forEach(function (t) { var j = WAVE_SEQ.indexOf(w[t]); if (j > best) { best = j; bt = t; } });
+    if (bt !== null) { delete w[bt]; setWaves(w); redraw(); }
+  });
+  $("ewClear").addEventListener("click", function () { setWaves({}); redraw(); });
+  $("csvAll").addEventListener("click", function () { downloadCsv(true); });
+  $("csvView").addEventListener("click", function () { downloadCsv(false); });
+
+  function labelClick(e) {
+    if (!st.ind.ew || !st.ew.label || !charts.chart) return;
+    var rc = cv.getBoundingClientRect(), mx = e.clientX - rc.left, my = e.clientY - rc.top, x = charts.chart.scales.x, y = charts.chart.scales.y, best = null, bd = 22;
+    lastPiv.forEach(function (q) {
+      var d = Math.hypot(x.getPixelForValue(q.x) - mx, y.getPixelForValue(q.p) - my);
+      if (d < bd) { bd = d; best = q; }
+    });
+    if (!best) return;
+    var w = getWaves();
+    if (w[best.t]) delete w[best.t];
+    else { var nl = nextLabel(w); if (!nl) return; w[best.t] = nl; }
+    setWaves(w); redraw();
+  }
+
   var cv = $("chart"), drag = null;
   cv.style.touchAction = "pan-y";
   cv.addEventListener("wheel", function (e) {
@@ -551,13 +737,17 @@ eleventyNavigation:
     var rc = cv.getBoundingClientRect(), c = Math.max(0, Math.min(1, (e.clientX - rc.left) / rc.width));
     zoom(e.deltaY < 0 ? 0.8 : 1.25, c);
   }, { passive: false });
-  cv.addEventListener("pointerdown", function (e) { drag = { x: e.clientX, s: view.s }; cv.setPointerCapture(e.pointerId); });
+  cv.addEventListener("pointerdown", function (e) { drag = { x: e.clientX, y: e.clientY, s: view.s }; cv.setPointerCapture(e.pointerId); });
   cv.addEventListener("pointermove", function (e) {
     if (!drag || !lastData) return;
     var rc = cv.getBoundingClientRect(), per = (view.e - view.s) / rc.width, target = drag.s - Math.round((e.clientX - drag.x) * per);
     pan(target - view.s);
   });
-  cv.addEventListener("pointerup", function () { drag = null; });
+  cv.addEventListener("pointerup", function (e) {
+    var moved = drag ? Math.hypot(e.clientX - drag.x, e.clientY - drag.y) : 99;
+    drag = null;
+    if (moved < 5) labelClick(e);
+  });
   cv.addEventListener("pointercancel", function () { drag = null; });
 
   // Hover or touch a candle: the big number shows that bar instead of the latest price.
