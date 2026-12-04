@@ -106,7 +106,9 @@ function shape(result, align) {
 
   const price = meta.regularMarketPrice;
   // previousClose is yesterday's close; chartPreviousClose is the close before the requested range.
-  const prev = meta.previousClose != null ? meta.previousClose : meta.chartPreviousClose;
+  // For daily bars the last bar is today, so the bar before it is yesterday.
+  let prev = meta.previousClose != null ? meta.previousClose : meta.chartPreviousClose;
+  if (!align && candles.length > 1) prev = candles[candles.length - 2].c;
   const change = price != null && prev != null ? price - prev : null;
 
   return {
